@@ -37,10 +37,7 @@ namespace LoreGen.WorldGen.Generators
             double best = double.MaxValue;
             foreach (Biome biome in biomes)
             {
-                double distance = rules.BiomeTemperatureWeight * Math.Abs((int)temperature - (int)biome.Temperature)
-                                + rules.BiomePrecipitationWeight * Math.Abs((int)precipitation - (int)biome.Precipitation)
-                                + rules.BiomeContourWeight * Math.Abs((int)contour - (int)biome.Contour)
-                                - (terrainFit != null ? rules.BiomeTerrainWeight * terrainFit(biome) : 0.0);
+                double distance = Distance(biome, temperature, precipitation, contour, rules, terrainFit);
                 if (distance < best - 1e-9)
                 {
                     best = distance;
@@ -53,6 +50,43 @@ namespace LoreGen.WorldGen.Generators
                 }
             }
             return closest[rnd.Unweighted(closest.Count)];
+        }
+
+        // How far a biome is from what a region wants: lower is better
+        private static double Distance(Biome biome, BiomeTemperature temperature, BiomePrecipitation precipitation, BiomeContour contour,
+            NoiseGeneratorRules rules, Func<Biome, double> terrainFit)
+        {
+            return rules.BiomeTemperatureWeight * Math.Abs((int)temperature - (int)biome.Temperature)
+                 + rules.BiomePrecipitationWeight * Math.Abs((int)precipitation - (int)biome.Precipitation)
+                 + rules.BiomeContourWeight * Math.Abs((int)contour - (int)biome.Contour)
+                 - (terrainFit != null ? rules.BiomeTerrainWeight * terrainFit(biome) : 0.0);
+        }
+
+        /// <summary>
+        /// For the generation log: the biomes closest to what a region wants, best first, with the distance
+        /// <see cref="Choose"/> judges them by and its parts. Draws no random numbers.
+        /// </summary>
+        public static List<Diagnostics.LogData> Ranked(IList<Biome> biomes, BiomeTemperature temperature, BiomePrecipitation precipitation, BiomeContour contour,
+            NoiseGeneratorRules rules, Func<Biome, double> terrainFit, int count)
+        {
+            List<(Biome Biome, double Distance)> all = new List<(Biome, double)>();
+            foreach (Biome biome in biomes) all.Add((biome, Distance(biome, temperature, precipitation, contour, rules, terrainFit)));
+            all.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+            List<Diagnostics.LogData> ranked = new List<Diagnostics.LogData>();
+            for (int i = 0; i < Math.Min(count, all.Count); i++)
+            {
+                Biome b = all[i].Biome;
+                ranked.Add(new Diagnostics.LogData
+                {
+                    { "biome", b },
+                    { "distance", all[i].Distance },
+                    { "temperature", b.Temperature },
+                    { "precipitation", b.Precipitation },
+                    { "contour", b.Contour },
+                    { "terrainFit", terrainFit != null ? (object)terrainFit(b) : null }
+                });
+            }
+            return ranked;
         }
     }
 }

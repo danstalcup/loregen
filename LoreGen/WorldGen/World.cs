@@ -58,6 +58,20 @@ namespace LoreGen.WorldGen
             if (features.Contains(feature)) throw new ArgumentException("That feature was already added.", "feature");
             features.Add(feature);
             featureIndex?.Add(feature);
+            Diagnostics.GenerationLog log = SimEngine?.Log;
+            if (log != null && log.Wants(Diagnostics.LogLevel.Decisions))
+            {
+                var blocks = feature.Footprint.Blocks;
+                log.Add("create", "feature", "Added " + feature.Type.Id + " feature '" + feature.Name + "' of " + blocks.Count + " blocks.")
+                    .With("feature", feature)
+                    .With("featureType", feature.Type)
+                    .With("scope", feature.Scope)
+                    .With("depth", feature.Depth)
+                    .With("blocks", blocks.Count)
+                    .With("parent", feature.Parent)
+                    .With("bounds", Diagnostics.GenerationLog.Bounds(blocks))
+                    .With("spine", feature.Spine.Count > 0 ? (object)feature.Spine.Count : null);
+            }
         }
 
         /// <summary>
@@ -89,9 +103,46 @@ namespace LoreGen.WorldGen
             if (block == null) throw new ArgumentNullException("block");
             if (block.ChildBlocks != null) return true;
             if (!block.CanSubdivide) return false;
-            if (Detailer != null) Detailer.CreateChildren(block);
-            else block.InitializeChildBlocks();
+            using (UseLog(log => log.Wants(block) ? "Detail of " + Diagnostics.GenerationLog.BlockPath(block) : null))
+            {
+                if (Detailer != null) Detailer.CreateChildren(block);
+                else block.InitializeChildBlocks();
+            }
             return block.ChildBlocks != null;
+        }
+
+        /// <summary>
+        /// The log of how this world was made, if it was made with logging on (see
+        /// <see cref="Simulation.SimEngineConfiguration.LogLevel"/>); otherwise null. Detail made later, when zooming in, is
+        /// added to it.
+        /// </summary>
+        public Diagnostics.GenerationLog Log { get; internal set; }
+
+        // Makes this world's log the engine's current one until disposed (once generation is over the engine may have
+        // moved on to another world), within a phase if phase gives one a name
+        private IDisposable UseLog(Func<Diagnostics.GenerationLog, string> phase)
+        {
+            if (Log == null || SimEngine == null || (SimEngine.Log == Log && phase == null)) return null;
+            return new LogScope(this, phase(Log));
+        }
+
+        private sealed class LogScope : IDisposable
+        {
+            private readonly SimEngine engine;
+            private readonly Diagnostics.GenerationLog saved;
+            private readonly IDisposable phase;
+            public LogScope(World world, string phaseName)
+            {
+                engine = world.SimEngine;
+                saved = engine.Log;
+                engine.Log = world.Log;
+                if (phaseName != null) phase = world.Log.Phase(phaseName);
+            }
+            public void Dispose()
+            {
+                phase?.Dispose();
+                engine.Log = saved;
+            }
         }
 
         /// <summary>
@@ -110,7 +161,9 @@ namespace LoreGen.WorldGen
         public IReadOnlyList<Subregion> SubregionsOf(Region region)
         {
             if (region == null) throw new ArgumentNullException("region");
-            if (region.Subregions == null && SubregionPlanner != null) SubregionPlanner.Divide(region);
+            if (region.Subregions == null && SubregionPlanner != null)
+                using (UseLog(log => log.Wants(Diagnostics.LogLevel.Decisions) ? "Subregions of " + region.Name : null))
+                    SubregionPlanner.Divide(region);
             return region.Subregions ?? (IReadOnlyList<Subregion>)Array.Empty<Subregion>();
         }
 

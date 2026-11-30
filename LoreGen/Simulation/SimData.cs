@@ -135,6 +135,52 @@ namespace LoreGen.Simulation
         /// </summary>
         private string[] ReadDataLines(string filename)
         {
+            string[] lines = ReadDataLinesUntracked(filename);
+            dataFileHashes[filename] = HashLines(lines);
+            return lines;
+        }
+
+        private readonly SortedDictionary<string, string> dataFileHashes = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Every data file this engine has read so far, with a hash of its contents (see <see cref="HashDataFile"/>), in
+        /// file name order. After a world has been generated this covers every file that could have shaped it, so two
+        /// engines whose hashes match read the same data. Used by <see cref="WorldConfig"/> to notice customised data.
+        /// </summary>
+        public IReadOnlyDictionary<string, string> DataFileHashes
+        {
+            get { return dataFileHashes; }
+        }
+
+        /// <summary>
+        /// A hash of a data file's contents as this engine would read it now (from the data folder, or the embedded copy).
+        /// Line endings and a byte order mark do not affect it. Does not count as the file having been read.
+        /// </summary>
+        /// <exception cref="FileNotFoundException">There is no such data file</exception>
+        public string HashDataFile(string filename)
+        {
+            return HashLines(ReadDataLinesUntracked(filename));
+        }
+
+        // 64-bit FNV-1a over the lines joined with '\n': stable across platforms and runtimes (string.GetHashCode is not),
+        // and available in the browser, where the platform's SHA classes may not be
+        private static string HashLines(string[] lines)
+        {
+            ulong hash = 14695981039346656037UL;
+            for (int l = 0; l < lines.Length; l++)
+            {
+                if (l > 0) hash = (hash ^ '\n') * 1099511628211UL;
+                foreach (char c in lines[l])
+                {
+                    hash = (hash ^ (byte)c) * 1099511628211UL;
+                    hash = (hash ^ (byte)(c >> 8)) * 1099511628211UL;
+                }
+            }
+            return hash.ToString("x16");
+        }
+
+        private string[] ReadDataLinesUntracked(string filename)
+        {
             string path = Path.Combine(DataFolder, filename);
             if (File.Exists(path)) return File.ReadAllLines(path);
 

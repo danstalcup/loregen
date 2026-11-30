@@ -1,4 +1,6 @@
 @using LoreGen.WorldGen
+@using LoreGen.Diagnostics
+@inject Downloads Downloads
 @using Worldbuilder.Web.Services
 @implements IDisposable
 @inject WorldSession Session
@@ -34,6 +36,44 @@
         </table>
     </section>
 </div>
+
+<section class="card">
+    <h3>World config</h3>
+    <p>
+        The seed, generator version, options and naming style that make exactly this world@(Session.TracedPath != null ? ", plus the traced block, so the same log comes out too" : ""),
+        as JSON. Import it beside Generate to make the world again.
+    </p>
+    <div class="block-actions">
+        <button class="btn" @onclick="DownloadConfig">Download config (.json)</button>
+        <button class="btn" @onclick="CopyConfig">Copy to clipboard</button>
+    </div>
+    @if (configMessage != null)
+    {
+        <p class="@(configCopyFailed ? "error" : "ok")" role="status">@configMessage</p>
+    }
+</section>
+
+<section class="card">
+    <h3>Generation log</h3>
+    @if (world.Log == null)
+    {
+        <p class="muted">This world was made with the log off. Choose a log level beside Generate and generate it again; the same seed and options give the same world.</p>
+    }
+    else
+    {
+        <p>
+            @world.Log.Level level@(Session.TracedPath != null ? $", traced around block {Session.TracedPath}" : ""):
+            @world.Log.Events.Count.ToString("N0") events@(world.Log.DroppedCount > 0 ? $" ({world.Log.DroppedCount:N0} more not kept: over the limit)" : "").
+        </p>
+        <button class="btn" @onclick="DownloadLog">Download log (.jsonl)</button>
+        <p class="hint">
+            One JSON object per line: a header naming the world and explaining the format, the events in order (each step,
+            every decision with its inputs and alternatives, and every change to a recorded block's status), and a summary
+            of the world's entities. Detail made by zooming in is added as you explore. To look into one odd spot, select
+            it on the map and use <strong>Trace this block</strong>, then download its block report or this log.
+        </p>
+    }
+</section>
 
 @if (Session.LastCompletedRun is { } log)
 {
@@ -126,7 +166,11 @@
 
 @code {
     protected override void OnInitialized() => Session.Changed += OnChanged;
-    private void OnChanged() => InvokeAsync(StateHasChanged);
+    private void OnChanged()
+    {
+        configMessage = null; // it was about the previous world
+        InvokeAsync(StateHasChanged);
+    }
     public void Dispose() => Session.Changed -= OnChanged;
 
     private string SettingsText
@@ -146,6 +190,29 @@
 
     private string GeneratorName =>
         Session.Generators.FirstOrDefault(g => g.Id == Session.Engine.World.GeneratorId)?.DisplayName ?? Session.Engine.World.GeneratorId;
+
+    private string configMessage;
+    private bool configCopyFailed;
+
+    private async Task DownloadConfig()
+    {
+        configMessage = null;
+        await Downloads.SaveText(Session.FileName("config", "json"), Session.CurrentConfig().ToJson(), "application/json");
+    }
+
+    private async Task CopyConfig()
+    {
+        configCopyFailed = !await Downloads.CopyText(Session.CurrentConfig().ToJson());
+        configMessage = configCopyFailed ? "The browser would not let the page use the clipboard. Download the config instead." : "Copied the config.";
+    }
+
+    private async Task DownloadLog()
+    {
+        var world = Session.Engine.World;
+        if (world.Log == null) return;
+        string what = Session.TracedPath != null ? "trace-" + Session.TracedPath.Replace(',', '.').Replace('/', '_') : "log";
+        await Downloads.SaveText(Session.FileName(what, "jsonl"), world.Log.ToJsonLines(world), "application/x-ndjson");
+    }
 
     private static string Share(TimeSpan part, TimeSpan whole) =>
         whole.Ticks == 0 ? "" : $"{100.0 * part.Ticks / whole.Ticks:0}%";

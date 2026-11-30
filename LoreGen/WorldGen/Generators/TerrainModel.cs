@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
+using LoreGen.Diagnostics;
 using LoreGen.Features;
 using LoreGen.Noise;
 using LoreGen.Simulation;
@@ -149,8 +150,14 @@ namespace LoreGen.WorldGen.Generators
         private readonly double zoomSpread;
         private double blockSize = 1; // true units per top-level block
 
+        private readonly SimEngine engine;
+
+        // The log being written now, if any (the model is kept for zooming in, long after generation)
+        private GenerationLog Log { get { return engine.Log; } }
+
         public TerrainModel(SimEngine engine, NoiseGeneratorRules rules)
         {
+            this.engine = engine;
             this.rules = rules;
             worldSeed = engine.Rnd.Seed;
             influences = TerrainInfluence.Parse(engine.SimData.LoadLines(TerrainInfluence.Filename), engine.SimData);
@@ -416,10 +423,29 @@ namespace LoreGen.WorldGen.Generators
         /// </summary>
         public Terrain PickZoomed(TerrainSite site, WorldBlock block, Terrain parentTerrain, double keepShare)
         {
+            GenerationLog log = Log;
+            if (log == null || !log.Wants(block)) return PickZoomed(site, block, parentTerrain, keepShare, null);
+            LogData why = new LogData();
+            Terrain chosen = PickZoomed(site, block, parentTerrain, keepShare, why);
+            int landscape = why["landscapeIndex"] is int l ? l : -1;
+            LogData extra = new LogData();
+            foreach (KeyValuePair<string, object> item in why) if (item.Key != "landscapeIndex" && item.Key != "how" && item.Key != "floorValue" && item.Key != "roll") extra.Add(item.Key, item.Value);
+            LogTerrain(block, site, landscape, chosen, (string)why["how"], why["roll"] as double?, why["floorValue"] is double f ? f : 0, extra);
+            return chosen;
+        }
+
+        // PickZoomed, saying how the choice was made in why (if given) for the generation log
+        private Terrain PickZoomed(TerrainSite site, WorldBlock block, Terrain parentTerrain, double keepShare, LogData why)
+        {
             double[] scores = Scores(site);
             double[] fits = LandscapeFits(scores);
             int landscape = BestLandscape(fits);
-            if (landscape < 0) return drawTerrain[0];
+            why?.Add("parentTerrain", parentTerrain);
+            if (landscape < 0)
+            {
+                if (why != null) { why.Add("how", "zoom: FALLBACK, nothing fits at all, first terrain"); why.Add("landscapeIndex", landscape); }
+                return drawTerrain[0];
+            }
             if (drawIndex == null)
             {
                 drawIndex = new Dictionary<Terrain, int>();
@@ -430,17 +456,30 @@ namespace LoreGen.WorldGen.Generators
             {
                 // The parent's landscape carries on wherever it still fits nearly as well (as the top level evens out)
                 int parentLandscape = drawLandscape[parentIndex];
-                if (fits[parentLandscape] > 0 && fits[parentLandscape] >= (1 - rules.TerrainSmoothing) * fits[landscape]) landscape = parentLandscape;
+                bool carries = fits[parentLandscape] > 0 && fits[parentLandscape] >= (1 - rules.TerrainSmoothing) * fits[landscape];
+                if (why != null)
+                {
+                    why.Add("parentLandscape", RegionPartitioner.LandscapeName(parentLandscape));
+                    why.Add("parentLandscapeFit", fits[parentLandscape]);
+                    why.Add("parentLandscapeCarriesOn", carries);
+                }
+                if (carries) landscape = parentLandscape;
             }
+            why?.Add("landscapeIndex", landscape);
             double x = (block.TrueX + block.TrueWidth / 2.0) / block.TrueWidth, y = (block.TrueY + block.TrueHeight / 2.0) / block.TrueHeight;
             // Different levels sample different stretches of the noise, so their patches are unrelated
             double shift = 1000.0 * block.Depth;
             if (parentIndex >= 0 && keepShare > 0)
             {
                 int index = parentIndex;
-                if (drawLandscape[index] == landscape && scores[index] > 0
-                    && ZoomUnit(x + shift + 517.3, y - shift + 291.1) < keepShare)
+                bool parentFits = drawLandscape[index] == landscape && scores[index] > 0;
+                double keepRoll = parentFits ? ZoomUnit(x + shift + 517.3, y - shift + 291.1) : double.NaN;
+                if (why != null) { why.Add("keepShare", keepShare); why.Add("keepRoll", parentFits ? (object)keepRoll : "parent's terrain not in the landscape used"); }
+                if (parentFits && keepRoll < keepShare)
+                {
+                    why?.Add("how", "zoom: kept the parent's terrain");
                     return parentTerrain;
+                }
             }
             // Terrains that hardly fit are left out: their thin slices of the draw would only show as stray specks and
             // lines between the patches of the others
@@ -448,12 +487,23 @@ namespace LoreGen.WorldGen.Generators
             for (int i = 0; i < scores.Length; i++)
                 if (drawLandscape[i] == landscape) top = Math.Max(top, scores[i]);
             double floor = Math.Max(1e-300, top * ZoomMinShare);
+            why?.Add("floorValue", floor);
             double total = 0;
             int last = -1;
             for (int i = 0; i < scores.Length; i++)
                 if (drawLandscape[i] == landscape && scores[i] >= floor) { total += scores[i]; last = i; }
-            if (last < 0) return drawTerrain[0];
-            double roll = ZoomUnit(x + shift, y + shift) * total;
+            if (last < 0)
+            {
+                why?.Add("how", "zoom: FALLBACK, no terrain of the landscape above the floor, first terrain");
+                return drawTerrain[0];
+            }
+            double unit = ZoomUnit(x + shift, y + shift);
+            if (why != null)
+            {
+                why.Add("roll", unit);
+                why.Add("how", "zoom: drawn from the landscape's terrains");
+            }
+            double roll = unit * total;
             for (int i = 0; i < scores.Length; i++)
             {
                 if (drawLandscape[i] != landscape || scores[i] < floor) continue;
@@ -504,6 +554,68 @@ namespace LoreGen.WorldGen.Generators
         private static double Clamp(double value, double low, double high)
         {
             return Math.Max(low, Math.Min(high, value));
+        }
+
+        // ---- Explaining choices, for the generation log ----------------------------------------
+
+        /// <summary>
+        /// Everything that went into a terrain choice: the place's inputs, the relief, wetness and trees its terrain should
+        /// have, how well each landscape fits, and how well each terrain of the landscape used fits (its share of the draw).
+        /// Draws no random numbers and changes nothing.
+        /// </summary>
+        internal LogData Explain(TerrainSite site, int landscape, double floor = 0)
+        {
+            double[] scores = Scores(site);
+            double[] fits = LandscapeFits(scores);
+            var targets = Targets(site);
+            double total = 0;
+            for (int i = 0; i < scores.Length; i++)
+                if (drawLandscape[i] == landscape && scores[i] > 0 && scores[i] >= floor) total += scores[i];
+
+            List<LogData> landscapes = new List<LogData>();
+            foreach (int l in Enumerable.Range(0, fits.Length).Where(l => fits[l] > 0).OrderByDescending(l => fits[l]).Take(3))
+                landscapes.Add(new LogData { { "landscape", RegionPartitioner.LandscapeName(l) }, { "fit", fits[l] } });
+
+            List<LogData> candidates = new List<LogData>();
+            foreach (int i in Enumerable.Range(0, scores.Length).Where(i => drawLandscape[i] == landscape && scores[i] > 0).OrderByDescending(i => scores[i]).Take(6))
+                candidates.Add(new LogData
+                {
+                    { "terrain", drawTerrain[i] }, { "score", scores[i] },
+                    { "share", scores[i] >= floor && total > 0 ? (object)(scores[i] / total) : "not drawn" }
+                });
+
+            List<LogData> overall = new List<LogData>();
+            foreach (int i in Enumerable.Range(0, scores.Length).Where(i => scores[i] > 0 && drawLandscape[i] != landscape).OrderByDescending(i => scores[i]).Take(3))
+                overall.Add(new LogData { { "terrain", drawTerrain[i] }, { "score", scores[i] }, { "landscape", RegionPartitioner.LandscapeName(drawLandscape[i]) } });
+
+            return new LogData
+            {
+                { "inputs", new LogData
+                    {
+                        { "elevation", site.Elevation }, { "temperature", site.Temperature }, { "moisture", site.Moisture },
+                        { "hydration", site.Hydration },
+                        { "features", site.Features != null && site.Features.Count > 0 ? site.Features.Select(f => (object)f).ToList() : null },
+                        { "featureTypes", site.Features != null && site.Features.Count > 0 ? site.Features.Select(f => (object)f.Type.Id).ToList() : null },
+                        { "plateBoundary", site.Boundary == PlateBoundaryKind.None ? null : (object)site.Boundary }, { "boundaryStrength", site.Boundary == PlateBoundaryKind.None ? null : site.BoundaryStrength }
+                    } },
+                { "targets", new LogData { { "relief", targets.Relief }, { "wet", targets.Wet }, { "trees", targets.Trees }, { "moisture", targets.Moisture } } },
+                { "landscapeFits", landscapes },
+                { "bestLandscape", RegionPartitioner.LandscapeName(BestLandscape(fits)) },
+                { "landscapeUsed", RegionPartitioner.LandscapeName(landscape) },
+                { "candidates", candidates },
+                { "otherLandscapes", overall }
+            };
+        }
+
+        // Logs a terrain choice for a block, if the log wants it
+        private void LogTerrain(WorldBlock block, TerrainSite site, int landscape, Terrain chosen, string how, double? roll, double floor = 0, LogData extra = null)
+        {
+            GenerationLog log = Log;
+            if (log == null || !log.Wants(block)) return;
+            LogEvent e = log.Decision("terrain", "Terrain '" + (chosen?.Name ?? "none") + "' (" + how + ")", block)
+                .With("chosen", chosen).With("roll", roll);
+            foreach (KeyValuePair<string, object> item in Explain(site, landscape, floor)) e.With(item.Key, item.Value);
+            if (extra != null) foreach (KeyValuePair<string, object> item in extra) e.With(item.Key, item.Value);
         }
 
         // ---- Applying it to a world -----------------------------------------------------------
@@ -576,6 +688,8 @@ namespace LoreGen.WorldGen.Generators
                     landscape[x, y] = BestLandscape(fits[x, y]);
                 }
 
+            GenerationLog log = Log;
+            int[,] initial = log != null ? (int[,])landscape.Clone() : null;
             for (int pass = 0; pass < 2 && rules.TerrainSmoothing > 0; pass++)
             {
                 int[,] next = (int[,])landscape.Clone();
@@ -603,13 +717,34 @@ namespace LoreGen.WorldGen.Generators
                             if (vote.Value >= 3 && vote.Value > bestVotes && fit >= (1 - rules.TerrainSmoothing) * ownFit) { best = vote.Key; bestVotes = vote.Value; }
                         }
                         next[x, y] = best;
+                        if (best != own && log != null && log.Wants(grid[x, y]))
+                            log.Decision("landscape-smoothing", "Landscape evened out to the one most of its neighbours (under the same features) have.", grid[x, y])
+                                .With("pass", pass + 1).With("from", RegionPartitioner.LandscapeName(own)).With("to", RegionPartitioner.LandscapeName(best))
+                                .With("ownFit", ownFit).With("newFit", fits[x, y][best]).With("terrainSmoothing", rules.TerrainSmoothing)
+                                .With("neighbourVotes", votes.OrderByDescending(v => v.Value).ToDictionary(v => (object)RegionPartitioner.LandscapeName(v.Key), v => (object)v.Value));
                     }
                 landscape = next;
             }
 
             for (int x = 0; x < width; x++)
                 for (int y = 0; y < height; y++)
-                    if (land[x, y]) grid[x, y].Status.Terrain = Pick(scores[x, y], grid[x, y], landscape[x, y]);
+                {
+                    if (!land[x, y]) continue;
+                    WorldBlock block = grid[x, y];
+                    if (log != null && log.Wants(block))
+                    {
+                        Terrain chosen = Pick(scores[x, y], block, landscape[x, y]);
+                        LogTerrain(block, new TerrainSite
+                        {
+                            Elevation = block.Status.Elevation.Value, Temperature = block.Status.Temperature.Value, Moisture = block.Status.Moisture.Value,
+                            Hydration = hydration[x, y], Features = world.FeaturesAt(block), Boundary = BoundaryAt(block)
+                        }, landscape[x, y], chosen,
+                            "top level: drawn from its smoothed landscape",
+                            Unit(block), 0, new LogData { { "landscapeBeforeSmoothing", RegionPartitioner.LandscapeName(initial[x, y]) } });
+                        block.Status.Terrain = chosen;
+                    }
+                    else block.Status.Terrain = Pick(scores[x, y], block, landscape[x, y]);
+                }
         }
 
         /// <summary>
@@ -655,7 +790,7 @@ namespace LoreGen.WorldGen.Generators
                             double shore = BesideLake(grid, bx * n + i, by * n + j) ? rules.LakeHydration : 0;
                             status.Hydration = Clamp(status.Hydration.Value + shore, 0, 1);
                             var boundary = BoundaryBlend(child);
-                            status.Terrain = Pick(new TerrainSite
+                            TerrainSite site = new TerrainSite
                             {
                                 Elevation = status.Elevation.Value,
                                 Temperature = status.Temperature.Value,
@@ -664,7 +799,13 @@ namespace LoreGen.WorldGen.Generators
                                 Features = world.FeaturesAt(child),
                                 Boundary = boundary.Kind,
                                 BoundaryStrength = boundary.Strength
-                            }, child);
+                            };
+                            Terrain chosen = Pick(site, child);
+                            if (Log != null && Log.Wants(child))
+                                LogTerrain(child, site, BestLandscape(LandscapeFits(Scores(site))), chosen,
+                                    "fine: drawn from its best landscape; climate blended from the top level at a noise-nudged point",
+                                    Unit(child), 0, new LogData { { "climateSampledAt", new LogData { { "gx", gx }, { "gy", gy } } }, { "besideLake", shore > 0 } });
+                            status.Terrain = chosen;
                         }
                 }
         }

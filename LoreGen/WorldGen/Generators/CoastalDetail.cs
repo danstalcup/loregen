@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using LoreGen.Diagnostics;
 using LoreGen.Features;
 using LoreGen.Noise;
 using LoreGen.Randomizer;
@@ -110,6 +111,27 @@ namespace LoreGen.WorldGen.Generators
             for (int i = 0; i < 4096; i++) { double v = coastBend.Fbm(i * 0.6180339887 * 37.0, i * 0.4142135623 * 41.0); bendSpread += v * v; }
             bendSpread = Math.Max(1e-6, Math.Sqrt(bendSpread / 4096));
 
+            // For the generation log: how each recorded fine cell's height and owner were worked out. The cells become
+            // sub-blocks only in step 5, so they are recorded by position until then.
+            GenerationLog log = engine.Log;
+            Dictionary<(int, int), LogData> trace = null;
+            if (log != null && log.Wants(LogLevel.Trace))
+            {
+                trace = new Dictionary<(int, int), LogData>();
+                for (int bx = 0; bx < width; bx++)
+                    for (int by = 0; by < height; by++)
+                    {
+                        if (!needsDetail[bx, by]) continue;
+                        WorldBlock block = grid[bx, by];
+                        int cell = block.TrueWidth / n;
+                        for (int i = 0; i < n; i++)
+                            for (int j = 0; j < n; j++)
+                                if (log.Wants(block.Depth + 1, block.TrueX + i * cell, block.TrueY + j * cell, cell, cell))
+                                    trace[(bx * n + i, by * n + j)] = new LogData();
+                    }
+                if (trace.Count == 0) trace = null;
+            }
+
             for (int fx = 0; fx < fineWidth; fx++)
             {
                 for (int fy = 0; fy < fineHeight; fy++)
@@ -118,9 +140,18 @@ namespace LoreGen.WorldGen.Generators
                     double e = elevation[bx, by];
                     if (needsDetail[bx, by])
                     {
+                        LogData cellLog = null;
+                        if (trace != null) trace.TryGetValue((fx, fy), out cellLog);
                         // Position in coarse-block units, with block centres at whole numbers
                         double px = (fx + 0.5) / n - 0.5, py = (fy + 0.5) / n - 0.5;
                         double smooth = Interpolate(elevation, px, py, width, height);
+                        if (cellLog != null)
+                        {
+                            cellLog.Add("coarseElevation", e);
+                            cellLog.Add("coastal", coastal[bx, by]);
+                            cellLog.Add("regionMixed", regionMixed[bx, by]);
+                            cellLog.Add("interpolated", smooth);
+                        }
                         if (coastal[bx, by] && rules.CoastWarp > 0)
                         {
                             // Height near a coast, divided by how steeply it changes, is about the distance to the shore
@@ -134,11 +165,17 @@ namespace LoreGen.WorldGen.Generators
                             double fade = Math.Max(0.0, Math.Min(1.0, 2.0 - Math.Abs(distance)));
                             double bend = Math.Max(-2.5, Math.Min(2.5, coastBend.Fbm(px + 0.5, py + 0.5) / bendSpread));
                             smooth += rules.CoastWarp * 0.5 * bend * slope * fade;
+                            if (cellLog != null)
+                            {
+                                cellLog.Add("distanceToShore", distance);
+                                cellLog.Add("coastBendShift", rules.CoastWarp * 0.5 * bend * slope * fade);
+                            }
                         }
                         if (coastal[bx, by])
                         {
                             double window = Math.Max(0.0, 1.0 - Math.Abs(smooth) / rules.DetailRange);
                             e = smooth + rules.DetailStrength * wiggle.Fbm(px + 0.5, py + 0.5) * window;
+                            if (cellLog != null) cellLog.Add("wiggle", e - smooth);
                         }
                         else
                         {
@@ -149,14 +186,19 @@ namespace LoreGen.WorldGen.Generators
                         {
                             // Ridged relief on high ground; land stays land
                             double fade = Smoothstep(reliefFrom, reliefFull, smooth);
+                            double before = e;
                             if (fade > 0) e = Math.Min(1.0, Math.Max(Epsilon, e + rules.MountainRelief * fade * ridges.Ridged(px + 0.5, py + 0.5)));
+                            if (cellLog != null && e != before) cellLog.Add("ridgedRelief", e - before);
                         }
                         if (e > 0 && anyDesert)
                         {
                             // Desert rises and hollows; land stays land
                             double weight = Interpolate(desertWeight, px, py, width, height);
+                            double before = e;
                             if (weight > 0) e = Math.Min(1.0, Math.Max(Epsilon, e + rules.DesertRelief * weight * dunes.Fbm(px + 0.5, py + 0.5)));
+                            if (cellLog != null && e != before) cellLog.Add("desertRelief", e - before);
                         }
+                        if (cellLog != null) { cellLog.Add("elevationFromNoise", e); cellLog.Add("landFromNoise", e > 0); }
                     }
                     fineLand[fx, fy] = e > 0;
                     fineElevation[fx, fy] = e;
@@ -165,18 +207,25 @@ namespace LoreGen.WorldGen.Generators
 
             // 3. Detail only reshapes coasts: drop fine land and fill fine water that has lost its connection to the coarse map
             DropUnanchored(fineLand, fineElevation, land, n, true, rules.DetailMinIsletCells);
+            TraceLandChanges(trace, fineLand, "dropped: fine land not connected to coarse land, or an islet smaller than DetailMinIsletCells");
             DropUnanchored(fineLand, fineElevation, land, n, false, 1);
+            TraceLandChanges(trace, fineLand, "filled: fine water not connected to coarse water");
 
             // Safety net: smooth interpolation can bridge two continents across a thin gap. Land of different continents
             // must never touch, so cut any such contact (the weaker cell becomes water) and drop whatever that strands.
             if (SeparateContinents(grid, land, fineLand, fineElevation, n))
+            {
+                TraceLandChanges(trace, fineLand, "cut: fine land touching another continent's land (the weaker cell becomes water)");
                 DropUnanchored(fineLand, fineElevation, land, n, true, rules.DetailMinIsletCells);
+                TraceLandChanges(trace, fineLand, "dropped: stranded after continents were separated");
+            }
 
             // Lakes: hollows the hydrology filled become fine water up to the lake's level
             bool[,] fineLake = new bool[fineWidth, fineHeight];
             if (hydrology != null)
                 foreach (LakeBasin basin in hydrology.Basins)
                     if (basin.HasLake) CarveLake(basin, needsDetail, fineLand, fineElevation, fineLake, n, rules.LakeMinBlocks, rules.DetailMinIsletCells, wiggle);
+            TraceLandChanges(trace, fineLand, "flooded: part of a lake carved from a hydrology basin");
 
             // 4. Which region each piece of fine land belongs to. Region borders wind: a sub-block goes to the region of the
             // land block whose centre is nearest after the sub-block's position is nudged by smooth noise.
@@ -193,12 +242,31 @@ namespace LoreGen.WorldGen.Generators
                         continue;
                     }
                     WorldBlock owner = Nearest(grid, land, true, bx, by, fx % n, fy % n, n);
-                    fineRegion[fx, fy] = rules.RegionBorderDetail != 0 && regionMixed[bx, by]
+                    bool warped = rules.RegionBorderDetail != 0 && regionMixed[bx, by];
+                    fineRegion[fx, fy] = warped
                         ? WarpedRegion(grid, land, owner, bx, by, (fx % n + 0.5) / n, (fy % n + 0.5) / n, rules.RegionBorderWarp, borderWarp)
                         : owner.Status.Region;
+                    if (trace != null && trace.TryGetValue((fx, fy), out LogData cellLog))
+                    {
+                        cellLog.Add("nearestLandBlock", owner);
+                        cellLog.Add("regionFrom", warped ? "nearest land block centre (same continent) to a noise-nudged position" : "the nearest land block");
+                        cellLog.Add("region", fineRegion[fx, fy]);
+                    }
                 }
             }
-            if (rules.RegionBorderDetail != 0) KeepRegionsConnected(fineRegion);
+            if (rules.RegionBorderDetail != 0)
+            {
+                Region[,] beforeConnect = trace != null ? (Region[,])fineRegion.Clone() : null;
+                KeepRegionsConnected(fineRegion);
+                if (trace != null)
+                    foreach (KeyValuePair<(int, int), LogData> cell in trace)
+                        if (!ReferenceEquals(beforeConnect[cell.Key.Item1, cell.Key.Item2], fineRegion[cell.Key.Item1, cell.Key.Item2]))
+                            cell.Value.Add("regionReassigned", new LogData
+                            {
+                                { "from", beforeConnect[cell.Key.Item1, cell.Key.Item2] }, { "to", fineRegion[cell.Key.Item1, cell.Key.Item2] },
+                                { "why", "KeepRegionsConnected: the cell was in a detached piece of its region, given to the neighbouring region it touches most" }
+                            });
+            }
 
             // 5. Build the sub-blocks and describe them
             for (int bx = 0; bx < width; bx++)
@@ -210,6 +278,16 @@ namespace LoreGen.WorldGen.Generators
                     block.InitializeChildBlocks();
                     if (block.ChildBlocks.GetLength(0) != n || block.ChildBlocks.GetLength(1) != n)
                         throw new InvalidOperationException("WorldBlock builds " + block.ChildBlocks.GetLength(0) + "x" + block.ChildBlocks.GetLength(1) + " sub-blocks but CoastalDetail expects " + n + "x" + n + ".");
+                    if (trace != null)
+                        for (int i = 0; i < n; i++)
+                            for (int j = 0; j < n; j++)
+                                if (trace.TryGetValue((bx * n + i, by * n + j), out LogData cellLog))
+                                {
+                                    cellLog.Add("finalLand", fineLand[bx * n + i, by * n + j]);
+                                    cellLog.Add("lake", fineLake[bx * n + i, by * n + j]);
+                                    LogEvent e = log.Decision("fine-cell", "How this sub-block's height, land or water, and region were worked out (CoastalDetail).", block.ChildBlocks[i, j]);
+                                    foreach (KeyValuePair<string, object> item in cellLog) e.With(item.Key, item.Value);
+                                }
 
                     for (int i = 0; i < n; i++)
                     {
@@ -250,6 +328,25 @@ namespace LoreGen.WorldGen.Generators
                         }
                     }
                 }
+            }
+        }
+
+        // For the generation log: notes on each traced cell whose land or water a clean-up pass just changed. The cell's
+        // last recorded state is kept in its data as "landNow".
+        private static void TraceLandChanges(Dictionary<(int, int), LogData> trace, bool[,] fineLand, string what)
+        {
+            if (trace == null) return;
+            foreach (KeyValuePair<(int, int), LogData> cell in trace)
+            {
+                bool now = fineLand[cell.Key.Item1, cell.Key.Item2];
+                object last = cell.Value["landNow"] ?? cell.Value["landFromNoise"];
+                if (last is bool was && was != now)
+                {
+                    List<string> cleanup = cell.Value["cleanup"] as List<string>;
+                    if (cleanup == null) cell.Value.Add("cleanup", cleanup = new List<string>());
+                    cleanup.Add((now ? "became land, " : "became water, ") + what);
+                }
+                cell.Value.Set("landNow", now);
             }
         }
 

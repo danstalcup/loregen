@@ -43,6 +43,20 @@ namespace LoreGen.WorldGen.Generators
         }
 
         /// <summary>
+        /// A landscape value (see <see cref="Landscape"/>) in words, such as "temperate-green hills, wooded", for the
+        /// generation log.
+        /// </summary>
+        public static string LandscapeName(int landscape)
+        {
+            if (landscape <= 0) return landscape < 0 ? "none" : "unknown";
+            int v = landscape - 1;
+            string[] kinds = { "cold", "temperate-green", "temperate-dry", "hot-green", "hot-dry" };
+            string[] rugged = { "low ground", "hills", "mountains" };
+            int kind = v / 6, r = (v % 6) / 2, wooded = v % 2;
+            return (kind < kinds.Length ? kinds[kind] : "kind" + kind) + " " + rugged[r] + (wooded == 1 ? ", wooded" : "");
+        }
+
+        /// <summary>
         /// Splits a continent's blocks into connected groups, about the given number. Each group's first block is its centre.
         /// </summary>
         /// <param name="blocks">All the continent's blocks; they must be connected</param>

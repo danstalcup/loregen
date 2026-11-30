@@ -40,7 +40,11 @@ dotnet test
 ## Using the Worldbuilder app
 
 - **Map**: Click a block for details. "Colour by Subregions" shows a region's subregions in shades of its colour once
-  you're in the region (or a block within it); a block's details name its subregion. Double-click a continent to zoom in, then a region, then any block, and keep
+  you're in the region (or a block within it); a block's details name its subregion. They also give its path, with buttons to download
+  a block report or trace the block (see Generation logs). Ctrl-, Cmd- or Shift-click squares (or tick **Select several**)
+  to select more than one: they are outlined on the map and listed in a Selection card, which stays as you move around,
+  so blocks can be gathered from different places and zoom levels. **Copy as JSON** puts them on the clipboard as a JSON
+  list (each block's path, size, position, status with entity names, and features). Double-click a continent to zoom in, then a region, then any block, and keep
   double-clicking to go down through 100 km, 10 km and 1 km blocks to 100 m squares. The detail inside a block is made the
   first time it is zoomed into (the hint under the map says "Adding detail…" meanwhile), the arrow buttons move to the
   neighbouring block of the same size, and **Back** steps out one level. The trail above the map shows where you are, and
@@ -50,7 +54,9 @@ dotnet test
   general, continents, regions, biomes, terrains and geographic features (plus elevation, climate and tectonic plates,
   for generators that model them). "High detail" shows the finer coastline, border and feature-edge blocks.
 - **World info**: The seed, the oceans, the geographic features, the tectonic plates (if any), and a table of regions
-  (biome, language, size) for each continent. **Generation log** shows how long each step of the last generation took.
+  (biome, language, size) for each continent. **World config** downloads or copies the config that makes exactly
+  this world again (see World configs). **Generation log** offers the world's log for download (see Generation
+  logs), and shows how long each step of the last generation took.
 - **Language generator**: Generate a random language, inspect its rules, and produce sample names and words.
 - **Raw data**: The climate, terrain and biome data the simulation loaded.
 
@@ -59,7 +65,8 @@ dotnet test
   them. They apply the next time you press Generate or New world, and World info lists the ones a world was made with.
 
 The app starts on the tectonic generator. Enter a seed and press **Generate** to recreate a world, or press **New world**
-for a random one. While a world generates, a progress card over the map shows each step as it runs and how long the
+for a random one. **Export config** saves the current world as a small JSON file, and **Import config** generates the
+world in one again (see World configs). While a world generates, a progress card over the map shows each step as it runs and how long the
 finished ones took, and **Cancel** stops after the current step. If a world fails to generate or is cancelled, the app
 keeps the previous world (and shows an error if it failed).
 
@@ -422,6 +429,115 @@ the contract tests in `GeneratorContractTests`. Generators keep their own settin
 | | Feature-following borders | How strongly regions keep to one set of features |
 | | Winding region borders | Sub-blocks on region borders, where borders wind and follow the fine terrain (off for a lighter world) |
 
+## World configs
+
+A world config is a small JSON file that holds everything needed to generate a world again: the seed, the generator
+and its version, the options, how places are named, and a hash of each data file the world was made from. Generating
+from it gives exactly the same world, so configs are good for keeping and sharing worlds, and for bug reports (attach
+the config and anyone can regenerate the world you saw).
+
+```json
+{
+  "type": "loregen-world-config",
+  "format": 1,
+  "loregen": "0.1",
+  "seed": 482113,
+  "generator": { "id": "tectonic", "version": "11" },
+  "languageStyle": "Common",
+  "settings": { "LandFraction": 0.42, "Plates": 9 },
+  "dataFiles": { "TerrainRules.csv": "<16 hex digits>", "WorldRules.csv": "<16 hex digits>" },
+  "log": { "level": "Trace", "focus": { "x": 11000, "y": 6000, "width": 3000, "height": 3000 }, "tracedBlock": "12,7" },
+  "note": "optional free text, such as what looks wrong"
+}
+```
+
+Only `type`, `seed` and `generator` are required; `"generator": "noise"` on its own means "whichever version this build
+has". `log` never changes the world: it says how the world was being logged, so a config exported from a traced world
+traces the same block again. Generation logs and block reports carry their world's config too, so either can be
+imported in its place.
+
+**Compatibility.** Before generating, the config is checked against this build of LoreGen:
+
+| Finding | Meaning | What happens |
+| --- | --- | --- |
+| Same generator version and data files | It will be the same world | Generates |
+| Different generator version | The generator changed since the config was saved, so the seed gives a different world | Refused unless you choose **Generate anyway** (`allowDifferences: true`) |
+| A data file differs or is missing | Customised or updated data, so the world may differ | As above |
+| Unknown generator or setting, setting out of range, newer config format | The world cannot be made here | Refused |
+
+A generator's `Version` changes whenever the same seed would give a different world, so it is what decides
+compatibility; the `loregen` version is only recorded.
+
+**From code:**
+
+```csharp
+WorldConfig.FromWorld(engine.World).Save("world.json");
+
+var config = WorldConfig.Load("world.json");           // also reads a generation log or block report
+WorldConfigCheck check = config.Check(new SimEngine(1)); // check.Reproducible, check.Problems, check.Differences
+var again = SimEngine.FromConfig(config);              // throws WorldConfigException if it would not be the same world
+again.GenerateWorld();
+```
+
+`new SimEngine("world.json")` also works: a JSON file passed as the configuration file is read as a world config, and
+generation then fails rather than using another generator version (`Configuration.RequiredGeneratorVersion`).
+
+## Generation logs
+
+When a block comes out oddly (a stray speck of terrain, a coast that juts strangely, a region border in the wrong
+place), the generation log records why. It is built to be handed, together with this repository, to someone (or an AI
+such as Claude) asked to find the cause.
+
+**In Worldbuilder:**
+
+1. Find the odd spot on the map and click the block (at whatever zoom it looks wrong).
+2. Press **Trace this block**. The world is generated again from the same seed and options (so it comes out the same)
+   with the log recording everything about that block and the blocks around it, and the map returns to it.
+3. Press **Download block report** for a single JSON file about the block, or **Download log** under World info for
+   the whole trace. Ask Claude something like: *"In this LoreGen world, block 12,7/3,4 is a single block of marsh in
+   the middle of a desert. Using the attached block report and the source in this repo, explain why."*
+
+The **Log** drop-down beside Generate sets how much every generation records. It starts at Decisions, which costs no
+noticeable time.
+
+**What is recorded.** Logging never draws random numbers or changes the world: a world made with any level of logging
+is identical to one made without it (the tests check this). The levels are:
+
+| Level | Records |
+| --- | --- |
+| `Off` | Nothing |
+| `Summary` | Each step and how long it took, and a summary of the world's entities |
+| `Decisions` | Also world-wide choices (sea level, oceans and seas, region counts and shapes, every region's biome with the alternatives it beat, every feature added), and for 1000 km blocks every decision (land or water, landscape smoothing, terrain with its scores) and every change to their status |
+| `Trace` | Also the same for blocks at every depth, including the detail made when zooming in. Use it with a focus area: across a whole world it runs to millions of events and is cut off at 400,000 |
+
+Status changes are recorded as they happen, with the step and the code (the *phase*, such as
+`Regions > Region.GenerateRegion`) that made them, so a block's history shows every value it held and what overwrote it.
+
+**Formats.** The log ([`GenerationLog`](LoreGen/Diagnostics/GenerationLog.cs)) is JSON Lines: one JSON object per line,
+which can be read whole or searched with `grep` or `jq` (`grep '"block":"12,7/3,4"' log.jsonl`). The first line is a header
+naming the world (seed, generator, version, settings) and explaining the format and each kind of decision; the last is a
+summary listing every entity (`Region#14` and so on) with its name and size. Blocks are named by their path from the top:
+`12,7` is column 12, row 7 of the 1000 km grid and `12,7/3,4` is its child 3,4. The block report
+([`BlockReport`](LoreGen/Diagnostics/BlockReport.cs)) is one indented JSON document: the block's status, its ancestors and
+neighbours, a map of its children, the features over it, a fresh scoring of its terrain, and its history from the log.
+
+**From code:**
+
+```csharp
+var engine = new SimEngine(12345);
+engine.Configuration.LogLevel = LogLevel.Trace;
+engine.Configuration.LogFocus = LogFocus.Around(someBlock);       // or new LogFocus(x, y, width, height) in 100 m units
+engine.GenerateWorld();
+
+WorldBlock block = GenerationLog.FindBlock(engine.World, "12,7/3,4");   // makes detail on the way, which is logged too
+File.WriteAllText("trace.jsonl", engine.World.Log.ToJsonLines(engine.World));
+File.WriteAllText("block.json", BlockReport.Write(engine.World, block));
+```
+
+Code that makes decisions logs them with `engine.Log` (null when logging is off): check `log.Wants(block)` or
+`log.Wants(LogLevel.Decisions)` first, then `log.Decision(topic, message, block).With("input", value)`, and wrap stages in
+`using (log?.Phase("Name"))` so events can be traced to them.
+
 ## Tests
 
 `dotnet test` runs the suite in [`LoreGen.Tests`](LoreGen.Tests). Besides basic loading and generation, it checks:
@@ -515,6 +631,8 @@ of every file is documented in [`LoreGen/Resources/README.txt`](LoreGen/Resource
 | `presetseed` | The seed to use |
 | `generatormode` | Id of the world generator to use (default `legacy`) |
 | `setting.<Name>` | A generator setting, for example `setting.LandFraction=0.4` (see Generator options) |
+| `generatorversion` | Fail rather than generate with any other version of the generator (a world config file sets this) |
+| `loglevel` | How much the generation log records: `Off` (default), `Summary`, `Decisions` or `Trace` (see Generation logs) |
 
 ## Roadmap
 

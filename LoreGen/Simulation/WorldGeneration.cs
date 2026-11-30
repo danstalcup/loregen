@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 
+using LoreGen.Diagnostics;
 using LoreGen.WorldGen;
 using LoreGen.WorldGen.Generators;
 
@@ -19,14 +20,18 @@ namespace LoreGen.Simulation
     {
         private readonly WorldBuildPlan plan;
         private readonly Action<World> finish;
+        private readonly SimEngine engine;
+        private readonly GenerationLog log;
         private readonly TimeSpan[] durations;
         private int next;
         private bool failed;
 
-        internal WorldGeneration(WorldBuildPlan plan, Action<World> finish)
+        internal WorldGeneration(WorldBuildPlan plan, Action<World> finish, SimEngine engine = null, GenerationLog log = null)
         {
             this.plan = plan;
             this.finish = finish;
+            this.engine = engine;
+            this.log = log;
             durations = new TimeSpan[plan.Steps.Count];
         }
 
@@ -44,6 +49,9 @@ namespace LoreGen.Simulation
 
         /// <summary>How long each step took. Steps that have not run yet are zero.</summary>
         public IReadOnlyList<TimeSpan> Durations { get { return durations; } }
+
+        /// <summary>The log this generation is writing, or null if logging is off. The finished world keeps it.</summary>
+        public GenerationLog Log { get { return log; } }
 
         /// <summary>True once every step has run and the world has been handed to the engine.</summary>
         public bool IsComplete { get; private set; }
@@ -71,16 +79,32 @@ namespace LoreGen.Simulation
         {
             if (failed) throw new InvalidOperationException("A step of this world generation failed, so it cannot continue.");
             if (IsComplete) return false;
+            // Another generation on the same engine may have started since the last step
+            if (engine != null) engine.Log = log;
             if (next < plan.Steps.Count)
             {
+                log?.BeginStep(plan.Steps[next].Name);
                 Stopwatch watch = Stopwatch.StartNew();
                 try { plan.Steps[next].Run(); }
-                catch { failed = true; throw; }
+                catch (Exception ex)
+                {
+                    failed = true;
+                    if (log != null) log.Warn("exception", "The step failed: " + ex.Message).With("exception", ex.GetType().Name).With("stack", ex.StackTrace);
+                    throw;
+                }
                 durations[next] = watch.Elapsed;
+                log?.EndStep(watch.Elapsed);
                 next++;
             }
             if (next < plan.Steps.Count) return true;
-            try { finish(plan.Result != null ? plan.Result() : null); }
+            try
+            {
+                log?.BeginStep("Finishing");
+                Stopwatch watch = Stopwatch.StartNew();
+                World world = plan.Result != null ? plan.Result() : null;
+                log?.EndStep(watch.Elapsed);
+                finish(world);
+            }
             catch { failed = true; throw; }
             IsComplete = true;
             return false;

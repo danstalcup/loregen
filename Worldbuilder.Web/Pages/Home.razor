@@ -2,8 +2,12 @@
 @using Worldbuilder.Web.Components
 @using Worldbuilder.Web.Services
 @using LoreGen.Lang
+@using LoreGen.Diagnostics
+@using LogLevel = LoreGen.Diagnostics.LogLevel
+@using LoreGen.Simulation
 @implements IDisposable
 @inject WorldSession Session
+@inject Downloads Downloads
 
 <PageTitle>Worldbuilder</PageTitle>
 
@@ -38,9 +42,70 @@
             </select>
         </label>
         <label>Seed <input type="number" @bind="seedInput" @bind:event="oninput" /></label>
+        <label>Log
+            <select @bind="Session.LogLevel" title="How much the generation log records. It never changes the world. To look into one spot, select a block on the map and use Trace this block.">
+                <option value="@LogLevel.Off" title="No log">Off</option>
+                <option value="@LogLevel.Summary" title="Steps and timings, and what the world contains">Summary</option>
+                <option value="@LogLevel.Decisions" title="Also world-wide choices and every 1000 km block's decisions and changes">Decisions</option>
+                <option value="@LogLevel.Trace" title="Every block at every depth: very large, cut off at 400,000 events. Prefer Trace this block.">Trace (everything)</option>
+            </select>
+        </label>
         <button type="submit" class="btn" disabled="@Busy">Generate</button>
         <button type="button" class="btn primary" disabled="@Busy" @onclick="GenerateRandom">@(Busy ? "Generating…" : "New world")</button>
+        <span class="config-actions">
+            <label class="@(Busy ? "btn file-btn disabled" : "btn file-btn")" title="Load a world config (.json) to generate its world again. A generation log (.jsonl) or block report works too: they carry their world's config.">
+                Import config
+                <InputFile OnChange="OnImportFile" accept=".json,.jsonl,application/json" disabled="@Busy" />
+            </label>
+            <button type="button" class="btn" disabled="@(Busy || !Session.HasWorld)" @onclick="ExportConfig"
+                    title="Save this world's seed, generator version, settings and log focus as a config file, to generate exactly this world again later">Export config</button>
+        </span>
     </form>
+
+    @if (importError != null)
+    {
+        <p class="error" role="alert">@importError</p>
+    }
+
+    @if (pendingImport != null)
+    {
+        <section class="card import-panel" aria-label="Imported world config">
+            <h3>Import @pendingImportName</h3>
+            <p>@DescribeConfig(pendingImport)</p>
+            @if (!string.IsNullOrEmpty(pendingImport.Note))
+            {
+                <p class="muted">Note: @pendingImport.Note</p>
+            }
+            @if (pendingCheck.Reproducible)
+            {
+                <p class="ok">Compatible: this generates the same world the config was saved from.</p>
+            }
+            @foreach (var problem in pendingCheck.Problems)
+            {
+                <p class="error">@problem</p>
+            }
+            @foreach (var difference in pendingCheck.Differences)
+            {
+                <p class="warning">@difference</p>
+            }
+            @foreach (var note in pendingCheck.Notes)
+            {
+                <p class="muted">@note</p>
+            }
+            <div class="block-actions">
+                @if (pendingCheck.Reproducible)
+                {
+                    <button type="button" class="btn primary" disabled="@Busy" @onclick="() => GenerateImported(false)">Generate this world</button>
+                }
+                else if (pendingCheck.CanGenerate)
+                {
+                    <button type="button" class="btn" disabled="@Busy" @onclick="() => GenerateImported(true)"
+                            title="Use the config's seed and settings with this build's generator and data. The world will not match the one the config was saved from.">Generate anyway</button>
+                }
+                <button type="button" class="btn" disabled="@Busy" @onclick="CancelImport">@(pendingCheck.CanGenerate ? "Cancel" : "Close")</button>
+            </div>
+        </section>
+    }
 
     <details class="options-panel card">
         <summary>Options@(settingsInput.Count > 0 ? $" ({settingsInput.Count} changed)" : "")</summary>
@@ -112,6 +177,15 @@ else
     private Dictionary<string, double> settingsInput = new();
     private LanguageStyle languageStyleInput;
     private string error;
+    private WorldConfig pendingImport;
+    private WorldConfigCheck pendingCheck;
+    private string pendingImportName;
+    private string importError;
+
+    // Logs can be large, but only their first line is read
+    private const long MaxImportBytes = 2L * 1024 * 1024 * 1024;
+    // A config or block report is read whole; anything bigger than this is not one
+    private const int MaxWholeImportChars = 8 * 1024 * 1024;
 
     private bool Busy => Session.IsGenerating;
 
@@ -165,6 +239,92 @@ else
             error = $"World generation failed: {ex.Message} " + (settingsInput.Count > 0 ? "Try different options or another seed." : "Try another seed.");
         }
         StateHasChanged();
+    }
+
+    private async Task OnImportFile(InputFileChangeEventArgs e)
+    {
+        pendingImport = null;
+        importError = null;
+        try
+        {
+            await using var stream = e.File.OpenReadStream(MaxImportBytes);
+            using var reader = new StreamReader(stream);
+            // The browser's file streams cannot be read synchronously, so read here and hand the parser text
+            string first = await reader.ReadLineAsync() ?? "";
+            string trimmed = first.Trim().TrimStart('\uFEFF');
+            WorldConfig config = null;
+            if (trimmed.StartsWith('{') && trimmed.EndsWith('}'))
+            {
+                try { config = WorldConfig.Parse(trimmed); } // a log's header, or a config on one line
+                catch (WorldConfigException) { }
+            }
+            if (config == null)
+            {
+                var buffer = new char[MaxWholeImportChars];
+                int read = 0, n;
+                while (read < buffer.Length && (n = await reader.ReadAsync(buffer, read, buffer.Length - read)) > 0) read += n;
+                if (read == buffer.Length) throw new WorldConfigException("The file is too large to be a world config or block report.");
+                config = WorldConfig.Parse(first + "\n" + new string(buffer, 0, read));
+            }
+            pendingCheck = Session.CheckConfig(config);
+            pendingImport = config;
+            pendingImportName = e.File.Name;
+        }
+        catch (WorldConfigException ex)
+        {
+            importError = $"Could not import {e.File.Name}: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            importError = $"Could not read {e.File.Name}: {ex.Message}";
+        }
+    }
+
+    private async Task GenerateImported(bool allowDifferences)
+    {
+        if (Busy || pendingImport == null) return;
+        var config = pendingImport;
+        try
+        {
+            if (await Session.ImportAsync(config, allowDifferences))
+            {
+                pendingImport = null;
+                // Show the imported world's values in the form, so Generate makes it again
+                seedInput = Session.Seed;
+                generatorInput = Session.GeneratorId;
+                settingsInput = new Dictionary<string, double>(Session.Settings);
+                languageStyleInput = Session.LanguageStyle;
+            }
+            importError = null;
+        }
+        catch (Exception ex)
+        {
+            importError = $"Generating the imported world failed: {ex.Message}";
+        }
+        StateHasChanged();
+    }
+
+    private void CancelImport() => pendingImport = null;
+
+    private async Task ExportConfig()
+    {
+        if (!Session.HasWorld) return;
+        await Downloads.SaveText(Session.FileName("config", "json"), Session.CurrentConfig().ToJson(), "application/json");
+    }
+
+    private string DescribeConfig(WorldConfig config)
+    {
+        var generator = Session.Generators.FirstOrDefault(g => string.Equals(g.Id, config.GeneratorId, StringComparison.OrdinalIgnoreCase));
+        var parts = new List<string>
+        {
+            $"Seed {config.Seed}",
+            (generator?.DisplayName ?? config.GeneratorId) + (config.GeneratorVersion != null ? $" v{config.GeneratorVersion}" : ""),
+            $"{config.LanguageStyle} names",
+            config.Settings.Count == 0 ? "default options" : string.Join(", ", config.Settings.Select(s => $"{s.Key} = {s.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))
+        };
+        if (config.LogLevel != LogLevel.Off) parts.Add($"log: {config.LogLevel}");
+        if (config.TracedBlock != null) parts.Add($"traces block {config.TracedBlock}");
+        return string.Join(" · ", parts);
     }
 
     public void Dispose()

@@ -1,5 +1,8 @@
 @using System.Globalization
 @using LoreGen.WorldDisplay
+@using LoreGen.Diagnostics
+@using LoreGen.WorldGen
+@inject Downloads Downloads
 @using Worldbuilder.Web.Services
 @implements IAsyncDisposable
 @inject WorldSession Session
@@ -35,6 +38,7 @@
                 </label>
                 <label class="check" title="Draw terrain tiles from the tileset image instead of colours"><input type="checkbox" checked="@Map.UseTiles" @onchange="OnTilesChanged" /> Tileset</label>
                 <label class="check"><input type="checkbox" checked="@Map.HiDef" @onchange="OnHiDefChanged" /> High detail</label>
+                <label class="check" title="Clicking a square adds it to the selection (or removes it) instead of selecting it alone. Ctrl-, Cmd- or Shift-click does the same at any time."><input type="checkbox" @bind="multiSelect" /> Select several</label>
                 @if (Map.SquaresCanHaveDetail)
                 {
                     var missing = Map.SquaresWithoutDetail().Count;
@@ -57,7 +61,7 @@
             {
                 <span>Squares are @Map.CellSize across.</span>
             }
-            Click a square for details. Double-click to zoom into a continent, then a region, then ever smaller blocks down to 100 m.
+            Click a square for details; Ctrl-, Cmd- or Shift-click to select several. Double-click to zoom into a continent, then a region, then ever smaller blocks down to 100 m.
         </p>
     </div>
 
@@ -76,9 +80,54 @@
                         <dt>@line.Label</dt>
                         <dd>@line.Value</dd>
                     }
+                    <dt>Path</dt>
+                    <dd><code>@GenerationLog.BlockPath(Map.Selected)</code>@(Session.TracedPath == GenerationLog.BlockPath(Map.Selected) ? " (traced)" : "")</dd>
                 </dl>
+                <div class="block-actions">
+                    <button class="btn" @onclick="DownloadReport" title="Everything about why this block is the way it is, as JSON, including its history from the generation log">Download block report</button>
+                    <button class="btn" disabled="@(detailing || Session.IsGenerating)" @onclick="TraceSelected"
+                            title="Generate this world again (it comes out the same) with the log recording every decision about this block, the blocks around it and their detail">Trace this block</button>
+                </div>
+                @if (traceError != null)
+                {
+                    <p class="error" role="alert">@traceError</p>
+                }
             }
         </section>
+        @if (Map.Selection.Count > 1 || (Map.Selection.Count == 1 && Map.Selection[0] != Map.Selected) || copyMessage != null)
+        {
+            <section class="card selection-card">
+                <h3>Selection (@Map.Selection.Count @(Map.Selection.Count == 1 ? "block" : "blocks"))</h3>
+                <ul class="selection-list">
+                    @foreach (var block in Map.Selection.Take(MaxListed))
+                    {
+                        var b = block;
+                        <li class="@(b == Map.Selected ? "current" : null)">
+                            <code>@GenerationLog.BlockPath(b)</code>
+                            <span class="muted">@b.ScaleName</span>
+                            <button class="link-btn" title="Remove from the selection" aria-label="Remove @GenerationLog.BlockPath(b) from the selection" @onclick="() => Deselect(b)">&times;</button>
+                        </li>
+                    }
+                </ul>
+                @if (Map.Selection.Count > MaxListed)
+                {
+                    <p class="muted">…and @(Map.Selection.Count - MaxListed) more.</p>
+                }
+                <div class="block-actions">
+                    <button class="btn" disabled="@(Map.Selection.Count == 0)" @onclick="CopySelection"
+                            title="Copy the selected blocks to the clipboard as a JSON list: each block's path, size, position, status and features">Copy as JSON</button>
+                    @if (copyFailed)
+                    {
+                        <button class="btn" disabled="@(Map.Selection.Count == 0)" @onclick="DownloadSelection">Download instead</button>
+                    }
+                    <button class="btn" disabled="@(Map.Selection.Count == 0)" @onclick="ClearSelection">Clear</button>
+                </div>
+                @if (copyMessage != null)
+                {
+                    <p class="@(copyFailed ? "error" : "ok")" role="status">@copyMessage</p>
+                }
+            </section>
+        }
         <section class="card">
             <h3>Legend</h3>
             <ul class="legend">
@@ -152,25 +201,70 @@
             var (rects, entries) = Map.Build();
             bounds = Map.GetBounds();
             legend = entries;
-            await module.InvokeVoidAsync("draw", canvas, bounds.Width, bounds.Height, rects, Map.SelectedRect());
+            await module.InvokeVoidAsync("draw", canvas, bounds.Width, bounds.Height, rects, Map.SelectedRect(), Map.SelectionRects());
             StateHasChanged(); // legend + aspect ratio
         }
     }
 
     [JSInvokable]
-    public async Task OnMapPointer(double fx, double fy, bool doubleClick)
+    public async Task OnMapPointer(double fx, double fy, bool doubleClick, bool toggle)
     {
         var block = Map.BlockAt(fx, fy);
         if (block == null) return;
-        if (doubleClick && Map.CanZoomInto(block))
+        toggle |= multiSelect;
+        if (doubleClick && Map.CanZoomInto(block) && !toggle)
         {
             if (detailing) return;
             await WithDetail(Map.NeedsDetail(block), () => Map.ZoomInto(block));
             return;
         }
-        Map.Select(block);
-        await module.InvokeVoidAsync("setSelection", canvas, Map.SelectedRect());
+        if (doubleClick) return; // its two clicks have already toggled the block
+        if (toggle) Map.ToggleSelect(block);
+        else Map.Select(block);
+        copyMessage = null;
+        await ShowSelection();
         StateHasChanged();
+    }
+
+    private Task ShowSelection() =>
+        module == null ? Task.CompletedTask : module.InvokeVoidAsync("setSelection", canvas, Map.SelectedRect(), Map.SelectionRects()).AsTask();
+
+    private const int MaxListed = 50;
+    private bool multiSelect;
+    private string copyMessage;
+    private bool copyFailed;
+
+    private string SelectionJson() => BlockReport.WriteList(Session.Engine.World, Map.Selection);
+
+    private async Task CopySelection()
+    {
+        if (Map.Selection.Count == 0) return;
+        int count = Map.Selection.Count;
+        copyFailed = !await Downloads.CopyText(SelectionJson());
+        copyMessage = copyFailed
+            ? "The browser would not let the page use the clipboard."
+            : $"Copied {count} {(count == 1 ? "block" : "blocks")} as JSON.";
+    }
+
+    private async Task DownloadSelection()
+    {
+        if (Map.Selection.Count == 0) return;
+        await Downloads.SaveText(Session.FileName("blocks", "json"), SelectionJson(), "application/json");
+    }
+
+    private async Task Deselect(WorldBlock block)
+    {
+        Map.Deselect(block);
+        copyMessage = null;
+        await ShowSelection();
+    }
+
+    private async Task ClearSelection()
+    {
+        Map.ClearSelection();
+        copyMessage = null;
+        copyFailed = false;
+        await ShowSelection();
     }
 
     private void Redraw()
@@ -208,6 +302,25 @@
             detailTotal = 0;
         }
         Map.HiDef = true;
+        Redraw();
+    }
+
+    private string traceError;
+
+    private async Task DownloadReport()
+    {
+        var block = Map.Selected;
+        if (block == null) return;
+        string path = GenerationLog.BlockPath(block).Replace(',', '.').Replace('/', '_');
+        await Downloads.SaveText(Session.FileName("block-" + path, "json"), BlockReport.Write(Session.Engine.World, block), "application/json");
+    }
+
+    private async Task TraceSelected()
+    {
+        if (Map.Selected == null) return;
+        traceError = null;
+        try { await Session.TraceAsync(Map.Selected); }
+        catch (Exception ex) { traceError = "Tracing failed: " + ex.Message; }
         Redraw();
     }
 

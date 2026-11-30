@@ -76,6 +76,9 @@ namespace LoreGen.WorldGen.Generators
             coastSpread = Math.Max(1e-6, Math.Sqrt(sum / 4096));
         }
 
+        /// <summary>The terrain model the world was made with, for explaining terrain choices.</summary>
+        internal TerrainModel Terrain { get { return terrain; } }
+
         public void CreateChildren(WorldBlock block)
         {
             if (block.ChildBlocks != null) return;
@@ -107,20 +110,30 @@ namespace LoreGen.WorldGen.Generators
                 }
             }
 
-            MarkCoastlines(block, depth, px, py);
+            Diagnostics.GenerationLog log = world.SimEngine?.Log;
+            if (log != null)
+                for (int i = 0; i < N; i++)
+                    for (int j = 0; j < N; j++)
+                        if (log.Wants(block.ChildBlocks[i, j]))
+                            log.Add("create", "block", "Block made when zooming in. Its status is worked out from the parent and the blocks around it (land or water from blended, noise-warped height; region from the nearest warped block), not copied from the parent.", block.ChildBlocks[i, j])
+                                .With("status", Diagnostics.GenerationLog.StatusSnapshot(block.ChildBlocks[i, j].Status));
+
+            using (log?.Phase("MarkCoastlines")) MarkCoastlines(block, depth, px, py);
 
             // Terrain, once every child has its place (features are looked up by block). Each child carries on the terrain of
             // the block around it whose centre is nearest once its position has been nudged by noise, so the coarser
             // terrain's borders wind through the finer blocks rather than running along block edges.
             var covering = world.FeaturesAtChildren(block);
-            for (int i = 0; i < N; i++)
-                for (int j = 0; j < N; j++)
-                    PickTerrain(around, block, depth, px, py, i, j, covering[i, j]);
+            using (log?.Phase("PickTerrain"))
+                for (int i = 0; i < N; i++)
+                    for (int j = 0; j < N; j++)
+                        PickTerrain(around, block, depth, px, py, i, j, covering[i, j]);
 
             // Subregions: below 100 km, each land child belongs to the subregion (of its own region) of the block around its
             // parent nearest to its nudged position, so subregion borders wind like region borders. The 100 km blocks get
             // theirs when their region is divided (SubregionPlanner).
             if (block.Depth >= 2 && world.HasSubregions)
+                using (log?.Phase("InheritedSubregion"))
                 for (int i = 0; i < N; i++)
                     for (int j = 0; j < N; j++)
                     {
@@ -132,8 +145,10 @@ namespace LoreGen.WorldGen.Generators
             // Small features in the new detail: hills, forests, coves... (10 km) and knolls, groves, ponds... (1 km). The
             // children inside them choose their terrain again, so terrain that belongs to them (a beach, lava) shows here
             // and not only further in
-            var found = FineFeatureDetector.Detect(world, block, (x, y) => StatusAt(depth, x, y), rules, covering);
+            List<Features.GeographicFeature> found;
+            using (log?.Phase("FineFeatureDetector")) found = FineFeatureDetector.Detect(world, block, (x, y) => StatusAt(depth, x, y), rules, covering);
             if (found.Count > 0)
+            using (log?.Phase("Terrain again inside fine features"))
             {
                 // A crater lake may have turned land to water
                 if (found.Any(f => f.Type.Category == Features.FeatureCategory.Water)) MarkCoastlines(block, depth, px, py);

@@ -152,10 +152,21 @@ namespace LoreGen.WorldGen
         /// Children blocks of this block.
         /// </summary>
         public WorldBlock[,] ChildBlocks;
+        private WorldBlockStatus status;
+
         /// <summary>
-        /// Status/information of this block.
+        /// Status/information of this block. A status belongs to one block (assigning it makes this block its owner), so
+        /// changes to it can be recorded in the generation log against this block.
         /// </summary>
-        public WorldBlockStatus Status;
+        public WorldBlockStatus Status
+        {
+            get { return status; }
+            set
+            {
+                status = value;
+                if (value != null) value.Owner = this;
+            }
+        }
         /// <summary>
         /// ID number of this block.
         /// </summary>
@@ -564,90 +575,169 @@ namespace LoreGen.WorldGen
         }
     }
     /// <summary>
-    /// Information about the status of this block
+    /// Information about the status of this block. The fields that decide what a block is are properties so that, when a
+    /// generation log is recording (<see cref="Diagnostics.GenerationLog"/>), every change to them is logged against the
+    /// block that owns the status.
     /// </summary>
     public class WorldBlockStatus
-    {        
+    {
+        private Continent continent;
+        private Ocean ocean;
+        private Sea sea;
+        private Region region;
+        private Subregion subregion;
+        private Terrain terrain;
+        private double? hydration, elevation, temperature, moisture;
+        private WorldBlockWaterStatus waterStatus;
+        private TectonicPlate plate;
+        private Features.GeographicFeature lake;
+
+        /// <summary>
+        /// The block this status belongs to (set when it is assigned to <see cref="WorldBlock.Status"/>), or null for a
+        /// status not attached to a block yet.
+        /// </summary>
+        internal WorldBlock Owner;
+
+        // The log recording changes to the owner, if any. Checked before anything is boxed, so a world with no log pays
+        // only for the lookup.
+        private Diagnostics.GenerationLog Log { get { return Owner?.SimEngine?.Log; } }
+
         /// <summary>
         /// Continent in which this block resides.
         /// </summary>
-        public Continent Continent;
-        public Ocean Ocean;
-        public Sea Sea;
-        public Region Region;
+        public Continent Continent
+        {
+            get { return continent; }
+            set { var log = Log; if (log != null && continent != value) log.StatusChanged(Owner, "Continent", continent, value); continent = value; }
+        }
+
+        public Ocean Ocean
+        {
+            get { return ocean; }
+            set { var log = Log; if (log != null && ocean != value) log.StatusChanged(Owner, "Ocean", ocean, value); ocean = value; }
+        }
+
+        public Sea Sea
+        {
+            get { return sea; }
+            set { var log = Log; if (log != null && sea != value) log.StatusChanged(Owner, "Sea", sea, value); sea = value; }
+        }
+
+        public Region Region
+        {
+            get { return region; }
+            set { var log = Log; if (log != null && region != value) log.StatusChanged(Owner, "Region", region, value); region = value; }
+        }
 
         /// <summary>
         /// The subregion of its region this block lies in, for blocks 100 km across or smaller (see
         /// <see cref="World.SubregionAt"/>, which works them out when first needed). Null for water, top-level blocks, and
         /// blocks whose region has not been divided yet.
         /// </summary>
-        public Subregion Subregion;
-        public Terrain Terrain;
+        public Subregion Subregion
+        {
+            get { return subregion; }
+            set { var log = Log; if (log != null && subregion != value) log.StatusChanged(Owner, "Subregion", subregion, value); subregion = value; }
+        }
+
+        public Terrain Terrain
+        {
+            get { return terrain; }
+            set { var log = Log; if (log != null && terrain != value) log.StatusChanged(Owner, "Terrain", terrain, value); terrain = value; }
+        }
+
         public bool RegionBoundariesHaveBeenSmoothed;
 
         /// <summary>
         /// How much water the ground holds, for generators that model it (null for those that don't): rain plus what rivers
         /// and lakes bring, from 0 (the driest) to 1. It decides wetlands and tree cover.
         /// </summary>
-        public double? Hydration;
+        public double? Hydration
+        {
+            get { return hydration; }
+            set { var log = Log; if (log != null && hydration != value) log.StatusChanged(Owner, "Hydration", hydration, value); hydration = value; }
+        }
 
         /// <summary>
         /// Height of this block relative to sea level, for generators that model elevation (null for those that don't).
         /// 0 is sea level, positive values are land up to 1 at the highest point, and negative values are water down to
         /// -1 at the deepest point.
         /// </summary>
-        public double? Elevation;
+        public double? Elevation
+        {
+            get { return elevation; }
+            set { var log = Log; if (log != null && elevation != value) log.StatusChanged(Owner, "Elevation", elevation, value); elevation = value; }
+        }
 
         /// <summary>
         /// Climate of this block for generators that model it (null for those that don't): 0 is the coldest and 1 the
         /// hottest. Use <see cref="Terrains.ClimateScale"/> to turn it into a named class.
         /// </summary>
-        public double? Temperature;
+        public double? Temperature
+        {
+            get { return temperature; }
+            set { var log = Log; if (log != null && temperature != value) log.StatusChanged(Owner, "Temperature", temperature, value); temperature = value; }
+        }
 
         /// <summary>
         /// Wetness of this block for generators that model climate (null for those that don't): 0 is the driest land
         /// in the world and 1 the wettest. Use <see cref="Terrains.ClimateScale"/> to turn it into a named class.
         /// </summary>
-        public double? Moisture;
+        public double? Moisture
+        {
+            get { return moisture; }
+            set { var log = Log; if (log != null && moisture != value) log.StatusChanged(Owner, "Moisture", moisture, value); moisture = value; }
+        }
 
-        public WorldBlockWaterStatus WaterStatus;
+        public WorldBlockWaterStatus WaterStatus
+        {
+            get { return waterStatus; }
+            set { var log = Log; if (log != null && waterStatus != value) log.StatusChanged(Owner, "WaterStatus", waterStatus, value); waterStatus = value; }
+        }
 
         /// <summary>
         /// The tectonic plate this block lies on, for generators that model plates (null for those that don't).
         /// </summary>
-        public TectonicPlate Plate;
+        public TectonicPlate Plate
+        {
+            get { return plate; }
+            set { var log = Log; if (log != null && plate != value) log.StatusChanged(Owner, "Plate", plate, value); plate = value; }
+        }
 
         /// <summary>
         /// For lake water (water that belongs to no ocean or sea), the lake it is part of; otherwise null.
         /// </summary>
-        public Features.GeographicFeature Lake;
+        public Features.GeographicFeature Lake
+        {
+            get { return lake; }
+            set { var log = Log; if (log != null && lake != value) log.StatusChanged(Owner, "Lake", lake, value); lake = value; }
+        }
 
         /// <summary>
-        /// Returns a copy of this status
+        /// Returns a copy of this status, not yet attached to any block (so making it logs nothing: a child's status starts
+        /// as a copy of its parent's).
         /// </summary>
         /// <returns>Copy of this status</returns>
         public WorldBlockStatus Copy()
         {
             return new WorldBlockStatus
             {
-                Continent = this.Continent,
-                Ocean = this.Ocean,
-                Sea = this.Sea,
-                Region = this.Region,
-                Subregion = this.Subregion,
-                Terrain = this.Terrain,
-                WaterStatus = this.WaterStatus,
-                Elevation = this.Elevation,
-                Temperature = this.Temperature,
-                Moisture = this.Moisture,
-                Hydration = this.Hydration,
-                Plate = this.Plate,
-                Lake = this.Lake,
+                continent = this.continent,
+                ocean = this.ocean,
+                sea = this.sea,
+                region = this.region,
+                subregion = this.subregion,
+                terrain = this.terrain,
+                waterStatus = this.waterStatus,
+                elevation = this.elevation,
+                temperature = this.temperature,
+                moisture = this.moisture,
+                hydration = this.hydration,
+                plate = this.plate,
+                lake = this.lake,
                 RegionBoundariesHaveBeenSmoothed = false
             };
-        }        
-
-        
+        }
     }
 
     /// <summary>

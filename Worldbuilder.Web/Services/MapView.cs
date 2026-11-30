@@ -240,7 +240,96 @@ public class MapView
         return at;
     }
 
-    public void Select(WorldBlock block) => Selected = block;
+    private readonly List<WorldBlock> selection = new();
+
+    /// <summary>
+    /// The blocks picked for copying, in the order they were picked. Selecting a block on its own makes it the whole
+    /// selection; <see cref="ToggleSelect"/> adds or removes one. Unlike <see cref="Selected"/>, the selection is kept
+    /// when the view changes, so blocks can be gathered from different places and depths.
+    /// </summary>
+    public IReadOnlyList<WorldBlock> Selection => selection;
+
+    /// <summary>Selects one block (or nothing), replacing the selection.</summary>
+    public void Select(WorldBlock block)
+    {
+        Selected = block;
+        selection.Clear();
+        if (block != null) selection.Add(block);
+    }
+
+    /// <summary>Adds a block to the selection (and shows its details), or removes it if it is already selected.</summary>
+    public void ToggleSelect(WorldBlock block)
+    {
+        if (block == null) return;
+        if (selection.Remove(block))
+        {
+            if (Selected == block) Selected = null;
+        }
+        else
+        {
+            selection.Add(block);
+            Selected = block;
+        }
+    }
+
+    /// <summary>Removes one block from the selection.</summary>
+    public void Deselect(WorldBlock block)
+    {
+        selection.Remove(block);
+        if (Selected == block) Selected = null;
+    }
+
+    public void ClearSelection() => Select(null);
+
+    /// <summary>
+    /// The rectangles of the selected blocks drawn in this view, other than <see cref="Selected"/>, relative to the view
+    /// origin, four numbers each. Blocks outside the view, or as big as it or bigger (an ancestor of the view), are left out.
+    /// </summary>
+    public int[] SelectionRects()
+    {
+        var b = GetBounds();
+        var rects = new List<int>();
+        foreach (var block in selection)
+        {
+            if (block == Selected) continue;
+            if (block.TrueWidth >= b.Width && block.TrueHeight >= b.Height) continue;
+            if (block.TrueXMax <= b.X || block.TrueX >= b.X + b.Width || block.TrueYMax <= b.Y || block.TrueY >= b.Y + b.Height) continue;
+            rects.AddRange(new[] { block.TrueX - b.X, block.TrueY - b.Y, block.TrueWidth, block.TrueHeight });
+        }
+        return rects.ToArray();
+    }
+
+    /// <summary>
+    /// Jumps to the view a block is drawn in, with the views above it to go back to, and selects it: a block view of its
+    /// parent, or for a top-level block the view of its region (or the world, for water).
+    /// </summary>
+    public void ShowBlock(WorldBlock target)
+    {
+        back.Clear();
+        Zoom = MapZoom.World; CurrentContinent = null; CurrentRegion = null; CurrentBlock = null;
+        var top = target.AncestorAt(1) ?? target;
+        if (top.Status.Continent != null)
+        {
+            Push();
+            Zoom = MapZoom.Continent; CurrentContinent = top.Status.Continent;
+            if (top.Status.Region != null)
+            {
+                Push();
+                Zoom = MapZoom.Region; CurrentRegion = top.Status.Region;
+            }
+        }
+        // Block views from the top-level block down to the target's parent
+        var chain = new List<WorldBlock>();
+        for (var b = target.ParentBlock; b != null && b.Depth >= 1; b = b.ParentBlock) chain.Add(b);
+        chain.Reverse();
+        foreach (var b in chain)
+        {
+            session.Engine.World.EnsureChildren(b);
+            Push();
+            Zoom = MapZoom.Block; CurrentBlock = b;
+        }
+        Select(target);
+    }
 
     // ---- Geometry ---------------------------------------------------------------------------
 

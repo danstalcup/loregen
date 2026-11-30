@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using LoreGen.Diagnostics;
 using LoreGen.Features;
 using LoreGen.Noise;
 using LoreGen.Randomizer;
@@ -163,10 +164,23 @@ namespace LoreGen.WorldGen.Generators
                     }
                 }
 
+                GenerationLog log = engine.Log;
+                if (log != null && log.Wants(LogLevel.Decisions))
+                    log.Decision("sea-level", "Sea level put at the " + (1.0 - landFraction()).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                        + " percentile of the elevation field, so that about that share of the map is land.")
+                        .With("landFraction", landFraction()).With("seaLevel", seaLevel).With("fieldMin", low).With("fieldMax", high)
+                        .With("minLandmassBlocks", rules.MinLandmassBlocks).With("minSeaBlocks", rules.MinSeaBlocks);
+
                 // 2. Tidy up: drop specks of land too small to be an island, then fill in puddles too small to be a sea
-                RemoveSmallLandmasses(land, elevation, rules.MinLandmassBlocks);
-                MergeLandmassesTouchingAtCorners(land, elevation);
-                FillSmallEnclosedWater(land, elevation, rules.MinSeaBlocks);
+                bool[,] before = log != null ? (bool[,])land.Clone() : null;
+                using (log?.Phase("RemoveSmallLandmasses")) RemoveSmallLandmasses(land, elevation, rules.MinLandmassBlocks);
+                LogTidy(log, grid, before, land, heights, seaLevel, "Land in a piece smaller than MinLandmassBlocks, so sunk.");
+                before = log != null ? (bool[,])land.Clone() : null;
+                using (log?.Phase("MergeLandmassesTouchingAtCorners")) MergeLandmassesTouchingAtCorners(land, elevation);
+                LogTidy(log, grid, before, land, heights, seaLevel, "Water between two landmasses touching only at a corner, so raised to join them.");
+                before = log != null ? (bool[,])land.Clone() : null;
+                using (log?.Phase("FillSmallEnclosedWater")) FillSmallEnclosedWater(land, elevation, rules.MinSeaBlocks);
+                LogTidy(log, grid, before, land, heights, seaLevel, "Enclosed water smaller than MinSeaBlocks, so filled in.");
 
                 // 3. Record what each block is
                 for (int x = 0; x < width; x++)
@@ -187,10 +201,14 @@ namespace LoreGen.WorldGen.Generators
                 // 4. Continents are the connected pieces of land
                 GridLabeling landmasses = GridLabeling.Label(land);
                 List<List<WorldBlock>> landmassBlocks = BlocksByLabel(grid, landmasses);
+                GenerationLog log = engine.Log;
                 foreach (List<WorldBlock> blocks in landmassBlocks)
                 {
                     Continent continent = Continent.GenerateContinentWithAreaFromStartingBlock(world, blocks[0]);
                     foreach (WorldBlock block in blocks.Skip(1)) continent.AddBlock(block);
+                    if (log != null && log.Wants(LogLevel.Decisions))
+                        log.Add("create", "continent", "Continent made from a connected landmass of " + blocks.Count + " blocks.")
+                            .With("continent", continent).With("blocks", blocks.Count).With("bounds", GenerationLog.Bounds(blocks));
                 }
 
                 // 5. Water: enclosed bodies are seas of the continent they touch most; the rest is split into oceans
@@ -208,15 +226,15 @@ namespace LoreGen.WorldGen.Generators
 
                 for (int i = 0; i < bodies.Count; i++)
                 {
-                    if (bodies.TouchesEdge[i]) CreateOceans(world, bodyBlocks[i], oceanTarget, openWaterBlocks, rnd);
-                    else CreateSea(world, bodyBlocks[i]);
+                    if (bodies.TouchesEdge[i]) using (log?.Phase("CreateOceans")) CreateOceans(world, bodyBlocks[i], oceanTarget, openWaterBlocks, rnd);
+                    else using (log?.Phase("CreateSea")) CreateSea(world, bodyBlocks[i]);
                 }
             }, 1);
 
             plan.Add("Climate", () =>
             {
                 // 6. Climate: temperature and moisture for every block
-                climate = ClimateModel.Compute(engine, rules, land, elevation);
+                using (engine.Log?.Phase("ClimateModel.Compute")) climate = ClimateModel.Compute(engine, rules, land, elevation);
                 for (int x = 0; x < width; x++)
                 {
                     for (int y = 0; y < height; y++)
@@ -241,9 +259,10 @@ namespace LoreGen.WorldGen.Generators
             plan.Add("Mountain ranges, deserts and ice sheets", () =>
             {
                 // 7. Geographic features, found in the land's shape and climate
-                MountainRangeDetector.Detect(engine, world, rules);
-                DesertDetector.Detect(engine, world, rules);
-                GlacialDetector.DetectIceSheets(engine, world, rules, land, climate.Temperature);
+                GenerationLog log = engine.Log;
+                using (log?.Phase("MountainRangeDetector")) MountainRangeDetector.Detect(engine, world, rules);
+                using (log?.Phase("DesertDetector")) DesertDetector.Detect(engine, world, rules);
+                using (log?.Phase("GlacialDetector.DetectIceSheets")) GlacialDetector.DetectIceSheets(engine, world, rules, land, climate.Temperature);
             }, 1);
 
             plan.Add("Terrain", () =>
@@ -251,7 +270,7 @@ namespace LoreGen.WorldGen.Generators
                 // 8. Terrain for every land block, from its height, climate, water, features and plate boundary
                 terrain = new TerrainModel(engine, rules);
                 hydration = terrain.CoarseHydration(land, climate.Moisture, hydrology);
-                terrain.ApplyCoarse(world, land, hydration);
+                using (engine.Log?.Phase("TerrainModel.ApplyCoarse")) terrain.ApplyCoarse(world, land, hydration);
             }, 3);
 
             // 9. Regions: each continent is divided up along its landscapes and features, and each region gets a biome
@@ -262,29 +281,31 @@ namespace LoreGen.WorldGen.Generators
             {
                 // 10. Fine-grained coastlines, region borders and feature edges, ridged relief on high ground, and lakes
                 if (rules.CoastDetail != 0 || rules.RegionBorderDetail != 0 || rules.FeatureDetail != 0 || waterDetail)
-                    CoastalDetail.Apply(engine, world, rules, land, elevation, hydrology);
+                    using (engine.Log?.Phase("CoastalDetail.Apply")) CoastalDetail.Apply(engine, world, rules, land, elevation, hydrology);
             }, 35);
 
             plan.Add("Peaks, passes, volcanoes, glaciers, ergs and oases", () =>
             {
                 // 11. Features found in the fine detail: the crests, peaks and passes of each mountain range (and volcanoes,
                 // where plates make them), and the ergs, salt flats and oases of each desert
-                SubRangeDetector.Detect(engine, world, rules);
-                PeakPassDetector.Detect(engine, world, rules);
-                VolcanoDetector.Detect(engine, world, rules);
-                GlacialDetector.DetectGlaciers(engine, world, rules, elevation, climate.Temperature);
-                DesertPartDetector.Detect(engine, world, rules);
+                GenerationLog log = engine.Log;
+                using (log?.Phase("SubRangeDetector")) SubRangeDetector.Detect(engine, world, rules);
+                using (log?.Phase("PeakPassDetector")) PeakPassDetector.Detect(engine, world, rules);
+                using (log?.Phase("VolcanoDetector")) VolcanoDetector.Detect(engine, world, rules);
+                using (log?.Phase("GlacialDetector.DetectGlaciers")) GlacialDetector.DetectGlaciers(engine, world, rules, elevation, climate.Temperature);
+                using (log?.Phase("DesertPartDetector")) DesertPartDetector.Detect(engine, world, rules);
             }, 17);
 
             plan.Add("Lakes, rivers, bays, straits, peninsulas, deltas and fjords", () =>
             {
                 // 12. Water features: lakes, large rivers, and the oceans and seas with their bays and straits
-                WaterFeatureDetector.DetectLakes(engine, world, hydrology);
-                WaterFeatureDetector.DetectRivers(engine, world, rules, hydrology);
-                WaterFeatureDetector.DetectBodies(engine, world, rules);
+                GenerationLog log = engine.Log;
+                using (log?.Phase("WaterFeatureDetector.DetectLakes")) WaterFeatureDetector.DetectLakes(engine, world, hydrology);
+                using (log?.Phase("WaterFeatureDetector.DetectRivers")) WaterFeatureDetector.DetectRivers(engine, world, rules, hydrology);
+                using (log?.Phase("WaterFeatureDetector.DetectBodies")) WaterFeatureDetector.DetectBodies(engine, world, rules);
                 // and the shapes of the coast: peninsulas, and deltas where rivers meet the sea
-                CoastFeatureDetector.Detect(engine, world, rules);
-                GlacialDetector.DetectFjords(engine, world, rules, climate.Temperature);
+                using (log?.Phase("CoastFeatureDetector")) CoastFeatureDetector.Detect(engine, world, rules);
+                using (log?.Phase("GlacialDetector.DetectFjords")) GlacialDetector.DetectFjords(engine, world, rules, climate.Temperature);
             }, 31);
 
             // 13. Terrain for the fine detail, now that every feature (peaks, ergs, oases, rivers, lakes) is known
@@ -293,11 +314,12 @@ namespace LoreGen.WorldGen.Generators
             {
                 int from = part * width / FineTerrainParts, to = (part + 1) * width / FineTerrainParts;
                 plan.Add("Fine terrain (" + (part + 1) + " of " + FineTerrainParts + ")",
-                    () => terrain.ApplyFine(world, climate.Temperature, climate.Moisture, hydration, from, to), 92.0 / FineTerrainParts);
+                    () => { using (engine.Log?.Phase("TerrainModel.ApplyFine")) terrain.ApplyFine(world, climate.Temperature, climate.Moisture, hydration, from, to); }, 92.0 / FineTerrainParts);
             }
 
             // 14. Region borders at fine detail, redrawn to follow the fine terrain and feature edges
-            if (rules.RegionBorderDetail != 0) plan.Add("Fine region borders", () => RegionBorderRefiner.Apply(world, rules), 30);
+            if (rules.RegionBorderDetail != 0)
+                plan.Add("Fine region borders", () => { using (engine.Log?.Phase("RegionBorderRefiner.Apply")) RegionBorderRefiner.Apply(world, rules); }, 30);
 
             // Detail below what was made here is made when someone zooms in
             plan.Result = () =>
@@ -309,6 +331,17 @@ namespace LoreGen.WorldGen.Generators
         }
 
         // ---- Tidying --------------------------------------------------------------------------
+
+        // Records each wanted top-level block whose land or water a tidying pass changed, and why
+        private static void LogTidy(GenerationLog log, WorldBlock[,] grid, bool[,] before, bool[,] land, Heightmap heights, double seaLevel, string reason)
+        {
+            if (log == null || before == null) return;
+            for (int y = 0; y < land.GetLength(1); y++)
+                for (int x = 0; x < land.GetLength(0); x++)
+                    if (before[x, y] != land[x, y] && log.Wants(grid[x, y]))
+                        log.Decision("land-or-water", (land[x, y] ? "Became land: " : "Became water: ") + reason, grid[x, y])
+                            .With("rawHeight", heights[x, y]).With("seaLevel", seaLevel).With("land", land[x, y]);
+        }
 
         private static void RemoveSmallLandmasses(bool[,] land, double[,] elevation, int minimum)
         {
@@ -422,11 +455,15 @@ namespace LoreGen.WorldGen.Generators
             count = Math.Max(1, Math.Min(count, body.Count));
 
             List<WorldBlock> remaining = body.ToList();
+            GenerationLog log = world.SimEngine.Log;
             for (int i = 0; i < count; i++)
             {
                 WorldBlock start = ListR<WorldBlock>.RandomFromList(remaining, rnd);
                 remaining.Remove(start);
-                new Ocean(world, new WorldBlockArea(new List<WorldBlock> { start }, null));
+                Ocean ocean = new Ocean(world, new WorldBlockArea(new List<WorldBlock> { start }, null));
+                if (log != null && log.Wants(LogLevel.Decisions))
+                    log.Add("create", "ocean", "Ocean seeded at a random block of a body of open water; oceans then grow outwards from their seeds together until the body is shared out.")
+                        .With("ocean", ocean).With("seedBlock", start).With("bodyBlocks", body.Count).With("oceansInBody", count).With("oceanTarget", oceanTarget);
             }
             BlockGrowth.Grow(body, b => b.Status.Ocean, (b, ocean) => ocean.AddBlock(b), rnd);
         }
@@ -445,7 +482,12 @@ namespace LoreGen.WorldGen.Generators
                 if (contact.ContainsKey(continent) && (owner == null || contact[continent] > contact[owner]))
                     owner = continent;
 
-            new Sea(owner, body);
+            Sea sea = new Sea(owner, body);
+            GenerationLog log = world.SimEngine.Log;
+            if (log != null && log.Wants(LogLevel.Decisions))
+                log.Add("create", "sea", "Enclosed water made a sea of the continent with the most land touching it.")
+                    .With("sea", sea).With("continent", owner).With("blocks", body.Count).With("bounds", GenerationLog.Bounds(body))
+                    .With("contactByContinent", contact.ToDictionary(c => (object)c.Key, c => (object)c.Value));
         }
 
         // ---- Regions --------------------------------------------------------------------------
@@ -460,6 +502,10 @@ namespace LoreGen.WorldGen.Generators
             numRegions = Math.Min(numRegions, worldRules.RegionsMax);
             numRegions = Math.Max(numRegions, worldRules.RegionsMin);
             if (rules.RegionTarget > 0) numRegions = rules.RegionTarget;
+            GenerationLog log = engine.Log;
+            if (log != null && log.Wants(LogLevel.Decisions))
+                log.Decision("region-count", "The world is to have about " + numRegions + " regions, shared among continents by size.")
+                    .With("regions", numRegions).With("regionTarget", rules.RegionTarget).With("landBlocks", totalArea);
 
             foreach (Continent continent in world.Continents.ToList())
             {
@@ -471,16 +517,27 @@ namespace LoreGen.WorldGen.Generators
 
                 // Work out the regions' shapes from the landscapes and features first...
                 Dictionary<WorldBlock, int> landscapes = blocks.ToDictionary(b => b, b => RegionPartitioner.Landscape(b.Status.Terrain));
-                List<List<WorldBlock>> shapes = RegionPartitioner.Partition(blocks, count, rules, rnd, FeatureSignatures(world, blocks), landscapes);
+                List<List<WorldBlock>> shapes;
+                using (log?.Phase("RegionPartitioner.Partition"))
+                    shapes = RegionPartitioner.Partition(blocks, count, rules, rnd, FeatureSignatures(world, blocks), landscapes);
+                if (log != null && log.Wants(LogLevel.Decisions))
+                    log.Decision("region-partition", continent.Name + " divided into " + shapes.Count + " regions along its landscapes and features.")
+                        .With("continent", continent).With("blocks", blocks.Count).With("regionsWanted", count)
+                        .With("regionSizes", shapes.Select(sh => sh.Count).ToList());
 
                 // ...then, knowing each region's terrain and climate, choose its biome and create it. Creating a region deals
                 // its blocks terrain from the biome's usual mix, so the terrain already chosen is put back.
                 foreach (List<WorldBlock> shape in shapes)
                 {
-                    Biome biome = ChooseBiome(engine, rules, shape, rnd);
+                    LogEvent biomeEvent;
+                    Biome biome = ChooseBiome(engine, rules, shape, rnd, out biomeEvent);
                     Dictionary<WorldBlock, Terrain> chosen = shape.ToDictionary(b => b, b => b.Status.Terrain);
-                    Region.GenerateRegion(continent, new WorldBlockArea(shape, null), biome);
-                    foreach (WorldBlock block in shape) block.Status.Terrain = chosen[block];
+                    Region region;
+                    using (log?.Phase("Region.GenerateRegion")) region = Region.GenerateRegion(continent, new WorldBlockArea(shape, null), biome);
+                    biomeEvent?.With("region", region).With("bounds", GenerationLog.Bounds(shape));
+                    // Region.GenerateRegion deals terrain from the biome's mix; the chosen terrain is put back
+                    using (log?.Phase("Restore terrain chosen before regions"))
+                        foreach (WorldBlock block in shape) block.Status.Terrain = chosen[block];
                 }
             }
         }
@@ -501,8 +558,9 @@ namespace LoreGen.WorldGen.Generators
             return signatures;
         }
 
-        private static Biome ChooseBiome(SimEngine engine, NoiseGeneratorRules rules, List<WorldBlock> blocks, Rnd rnd)
+        private static Biome ChooseBiome(SimEngine engine, NoiseGeneratorRules rules, List<WorldBlock> blocks, Rnd rnd, out LogEvent logEvent)
         {
+            logEvent = null;
             double temperature = blocks.Average(b => b.Status.Temperature.Value);
             double moisture = blocks.Average(b => b.Status.Moisture.Value);
 
@@ -517,8 +575,23 @@ namespace LoreGen.WorldGen.Generators
                 return blocks.Count(b => b.Status.Terrain != null && usual.Contains(b.Status.Terrain)) / (double)blocks.Count;
             };
 
-            return BiomeSelector.Choose(engine.SimData.Biomes, ClimateScale.Temperature(temperature), ClimateScale.Precipitation(moisture),
-                BiomeSelector.Contour(meanElevation + spread, rules), rules, rnd, terrainFit);
+            BiomeTemperature temperatureClass = ClimateScale.Temperature(temperature);
+            BiomePrecipitation precipitationClass = ClimateScale.Precipitation(moisture);
+            BiomeContour contour = BiomeSelector.Contour(meanElevation + spread, rules);
+            Biome chosen = BiomeSelector.Choose(engine.SimData.Biomes, temperatureClass, precipitationClass, contour, rules, rnd, terrainFit);
+            GenerationLog log = engine.Log;
+            if (log != null && log.Wants(LogLevel.Decisions))
+            {
+                logEvent = log.Decision("biome", "Biome '" + chosen.Name + "' chosen for a region of " + blocks.Count + " blocks: the closest in temperature, precipitation and contour, less a bonus for sharing its terrain (ties broken at random).")
+                    .With("biome", chosen)
+                    .With("meanTemperature", temperature).With("temperatureClass", temperatureClass)
+                    .With("meanMoisture", moisture).With("precipitationClass", precipitationClass)
+                    .With("meanElevation", meanElevation).With("elevationSpread", spread).With("contour", contour)
+                    .With("terrainCounts", blocks.Where(b => b.Status.Terrain != null).GroupBy(b => b.Status.Terrain.Name)
+                        .OrderByDescending(g => g.Count()).ToDictionary(g => g.Key, g => (object)g.Count()))
+                    .With("candidates", BiomeSelector.Ranked(engine.SimData.Biomes, temperatureClass, precipitationClass, contour, rules, terrainFit, 6));
+            }
+            return chosen;
         }
     }
 }

@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.IO;
 
+using LoreGen.Diagnostics;
 using LoreGen.Randomizer;
 using LoreGen.WorldGen;
 using LoreGen.WorldGen.Generators;
@@ -58,6 +59,13 @@ namespace LoreGen.Simulation
         public SimEngineConfiguration Configuration;
 
         /// <summary>
+        /// The generation log being written to now, or null when nothing is being logged: the log of the generation in
+        /// progress, or of the world whose detail is being made (see <see cref="World.Log"/>). Set by the engine; turn
+        /// logging on with <see cref="SimEngineConfiguration.LogLevel"/>.
+        /// </summary>
+        public GenerationLog Log;
+
+        /// <summary>
         /// Current version
         /// </summary>
         public const string Version = "0.1";
@@ -87,6 +95,29 @@ namespace LoreGen.Simulation
         /// <param name="Seed">seed for the random number generator, or null for a clock-based seed</param>
         public SimEngine(int? Seed) : this(null, Seed)
         {
+        }
+
+        /// <summary>
+        /// Creates an engine ready to generate the world a <see cref="WorldConfig"/> describes (call
+        /// <see cref="GenerateWorld"/> or <see cref="BeginWorldGeneration"/> next). Checks the config first (see
+        /// <see cref="WorldConfig.Check"/>).
+        /// </summary>
+        /// <param name="config">The world to generate</param>
+        /// <param name="allowDifferences">Generate even if it will not be the same world (a different generator version
+        /// or different data files). The config's settings are still used.</param>
+        /// <exception cref="WorldConfigException">The world cannot be generated here, or would differ and
+        /// <paramref name="allowDifferences"/> is false. Its Check says why.</exception>
+        public static SimEngine FromConfig(WorldConfig config, bool allowDifferences = false)
+        {
+            if (config == null) throw new ArgumentNullException("config");
+            SimEngine engine = new SimEngine(null, config.Seed);
+            WorldConfigCheck check = config.Check(engine);
+            if (!check.CanGenerate)
+                throw new WorldConfigException("This world cannot be generated: " + string.Join(" ", check.Problems), check);
+            if (!allowDifferences && !check.Reproducible)
+                throw new WorldConfigException("This would not be the same world: " + string.Join(" ", check.Differences), check);
+            config.ApplyTo(engine.Configuration, allowDifferences);
+            return engine;
         }
 
         private SimEngine(string ConfigFilepath, int? Seed)
@@ -120,9 +151,16 @@ namespace LoreGen.Simulation
         /// </summary>
         public void GenerateWorld()
         {
-            IWorldGenerator generator = WorldGenerator ?? Generators.Get(Configuration.GeneratorId);
+            if (Configuration.LogLevel != LogLevel.Off)
+            {
+                // Logging records the steps, so the world is made from the generator's plan (which gives the same world)
+                BeginWorldGeneration().RunToEnd();
+                return;
+            }
+            IWorldGenerator generator = ResolveGenerator();
             Language.Names.Clear();
-            Finish(generator, generator.Generate(this));
+            Log = null;
+            Finish(generator, generator.Generate(this), null);
         }
 
         /// <summary>
@@ -132,15 +170,29 @@ namespace LoreGen.Simulation
         /// </summary>
         public WorldGeneration BeginWorldGeneration()
         {
-            IWorldGenerator generator = WorldGenerator ?? Generators.Get(Configuration.GeneratorId);
+            IWorldGenerator generator = ResolveGenerator();
             Language.Names.Clear();
+            // The log exists before the plan is made, as making it can already decide things (such as the world's size)
+            GenerationLog log = Configuration.LogLevel != LogLevel.Off ? new GenerationLog(Configuration.LogLevel, Configuration.LogFocus) : null;
+            Log = log;
             WorldBuildPlan plan = generator.Plan(this);
             if (plan == null)
                 throw new InvalidOperationException("World generator '" + generator.Id + "' returned no plan.");
-            return new WorldGeneration(plan, world => Finish(generator, world));
+            return new WorldGeneration(plan, world => Finish(generator, world, log), this, log);
         }
 
-        private void Finish(IWorldGenerator generator, World generated)
+        // The generator to use, checked against the version the configuration asks for
+        private IWorldGenerator ResolveGenerator()
+        {
+            IWorldGenerator generator = WorldGenerator ?? Generators.Get(Configuration.GeneratorId);
+            string required = Configuration.RequiredGeneratorVersion;
+            if (required != null && required != generator.Version)
+                throw new WorldConfigException("The configuration asks for " + generator.DisplayName + " version " + required + ", but this build has version " +
+                    generator.Version + ", which gives a different world from the same seed. Clear the required version to generate anyway.");
+            return generator;
+        }
+
+        private void Finish(IWorldGenerator generator, World generated, GenerationLog log)
         {
             if (generated == null)
                 throw new InvalidOperationException("World generator '" + generator.Id + "' returned no world.");
@@ -148,6 +200,8 @@ namespace LoreGen.Simulation
             generated.GeneratorVersion = generator.Version;
             generated.GeneratorSettings = new Dictionary<string, double>(Configuration.GeneratorSettings, StringComparer.OrdinalIgnoreCase);
             generated.LanguageStyle = Configuration.LanguageStyle;
+            generated.Log = log;
+            log?.EndGeneration();
             World = generated;
         }
         
@@ -279,9 +333,27 @@ namespace LoreGen.Simulation
         public Dictionary<string, double> GeneratorSettings = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
+        /// The generator version the world must be made with, or null for whichever version this build has. Generation
+        /// fails if the generator's <see cref="IWorldGenerator.Version"/> is different, rather than quietly making a
+        /// different world from the same seed. Set from a <see cref="WorldConfig"/>; config file: generatorversion=11.
+        /// </summary>
+        public string RequiredGeneratorVersion;
+
+        /// <summary>
         /// How the world's places are named ("languagestyle" in the config file): Common (the default) or Phonetic.
         /// </summary>
         public LanguageStyle LanguageStyle = LanguageStyle.Common;
+
+        /// <summary>
+        /// How much the next generation records in its <see cref="GenerationLog"/> (off by default). Logging never changes
+        /// the world made. Config file: loglevel=Decisions.
+        /// </summary>
+        public LogLevel LogLevel = LogLevel.Off;
+
+        /// <summary>
+        /// The part of the world the next generation's log records block-level events for, or null for all of it.
+        /// </summary>
+        public LogFocus LogFocus;
 
         /// <summary>
         /// File path of the configuration file
@@ -318,7 +390,15 @@ namespace LoreGen.Simulation
         {
             try
             {
-                string[] ConfigLines = File.ReadAllLines(ResolveAgainstBaseDirectory(ConfigFilepath));
+                string path = ResolveAgainstBaseDirectory(ConfigFilepath);
+                if (IsWorldConfigFile(path))
+                {
+                    // A world config saved by LoreGen (see WorldConfig): the world it describes, with its generator version required
+                    WorldConfig.Load(path).ApplyTo(this);
+                    ConfigFileSuccessfullyRead = true;
+                    return;
+                }
+                string[] ConfigLines = File.ReadAllLines(path);
                 foreach (string ConfigLine in ConfigLines)
                 {
                     string[] ConfigLineData = ConfigLine.Trim().Split(new char[] { '=' });
@@ -343,9 +423,17 @@ namespace LoreGen.Simulation
                     {
                         GeneratorId = ConfigLineData[1].Trim();
                     }
+                    if (ConfigLineData[0].Trim().ToLower() == "generatorversion")
+                    {
+                        RequiredGeneratorVersion = ConfigLineData[1].Trim();
+                    }
                     if (ConfigLineData[0].Trim().ToLower() == "languagestyle")
                     {
                         LanguageStyle = (LanguageStyle)Enum.Parse(typeof(LanguageStyle), ConfigLineData[1].Trim(), true);
+                    }
+                    if (ConfigLineData[0].Trim().ToLower() == "loglevel")
+                    {
+                        LogLevel = (LogLevel)Enum.Parse(typeof(LogLevel), ConfigLineData[1].Trim(), true);
                     }
                     if (ConfigLineData[0].Trim().ToLower() == "presetseed")
                     {
@@ -358,6 +446,19 @@ namespace LoreGen.Simulation
             {
                 ConfigFileSuccessfullyRead = false;
             }
+        }
+
+        // A JSON file (by extension, or by content for any other name) rather than "key=value" lines
+        private static bool IsWorldConfigFile(string path)
+        {
+            if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase)) return true;
+            using (var reader = new StreamReader(path))
+            {
+                int c;
+                while ((c = reader.Read()) >= 0)
+                    if (!char.IsWhiteSpace((char)c) && c != '\uFEFF') return c == '{';
+            }
+            return false;
         }
         
     }
