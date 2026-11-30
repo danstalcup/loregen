@@ -38,6 +38,12 @@ namespace LoreGen.Simulation
         public LanguageRules LanguageRules;
 
         /// <summary>
+        /// Flavours, templates, vocabulary and rules for <see cref="CommonLanguage"/>, processed from
+        /// "CommonNameFlavors.csv", "CommonNameTemplates.csv", "CommonNameVocabulary.csv" and "CommonLanguageRules.csv"
+        /// </summary>
+        public CommonNameData CommonNames;
+
+        /// <summary>
         /// Collection of world generation rules, processed from "WorldRules.csv"
         /// </summary>
         public WorldRules WorldRules;
@@ -76,7 +82,12 @@ namespace LoreGen.Simulation
         /// Collection of terrain generation rules, processed form "TerrainRules.csv"
         /// </summary>
         public TerrainRules TerrainRules;
-        
+
+        /// <summary>
+        /// Collection of geographic feature types, processed from "FeatureTypes.csv"
+        /// </summary>
+        public List<Features.FeatureType> FeatureTypes;
+
         /// <summary>
         /// Initialize the data processor
         /// </summary>
@@ -100,10 +111,75 @@ namespace LoreGen.Simulation
 
 
         /// <summary>
+        /// Loads a keyed rules file ("Key,Value[,Description]" rows) from the data folder, falling back to the copy
+        /// embedded in LoreGen. Generators use this to read their own settings files.
+        /// </summary>
+        /// <param name="filename">File name, for example "WorldRules.csv"</param>
+        public RulesFile LoadRules(string filename)
+        {
+            return new RulesFile(filename, ReadDataLines(filename));
+        }
+
+        /// <summary>
+        /// Reads a data file as lines (from the data folder, falling back to the embedded copy), for files with their own
+        /// layout that generators read themselves.
+        /// </summary>
+        public string[] LoadLines(string filename)
+        {
+            return ReadDataLines(filename);
+        }
+
+        /// <summary>
         /// Reads a data file as lines. Looks in the data folder on disk first (so data can be overridden),
         /// then falls back to the copy embedded in the LoreGen assembly.
         /// </summary>
         private string[] ReadDataLines(string filename)
+        {
+            string[] lines = ReadDataLinesUntracked(filename);
+            dataFileHashes[filename] = HashLines(lines);
+            return lines;
+        }
+
+        private readonly SortedDictionary<string, string> dataFileHashes = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Every data file this engine has read so far, with a hash of its contents (see <see cref="HashDataFile"/>), in
+        /// file name order. After a world has been generated this covers every file that could have shaped it, so two
+        /// engines whose hashes match read the same data. Used by <see cref="WorldConfig"/> to notice customised data.
+        /// </summary>
+        public IReadOnlyDictionary<string, string> DataFileHashes
+        {
+            get { return dataFileHashes; }
+        }
+
+        /// <summary>
+        /// A hash of a data file's contents as this engine would read it now (from the data folder, or the embedded copy).
+        /// Line endings and a byte order mark do not affect it. Does not count as the file having been read.
+        /// </summary>
+        /// <exception cref="FileNotFoundException">There is no such data file</exception>
+        public string HashDataFile(string filename)
+        {
+            return HashLines(ReadDataLinesUntracked(filename));
+        }
+
+        // 64-bit FNV-1a over the lines joined with '\n': stable across platforms and runtimes (string.GetHashCode is not),
+        // and available in the browser, where the platform's SHA classes may not be
+        private static string HashLines(string[] lines)
+        {
+            ulong hash = 14695981039346656037UL;
+            for (int l = 0; l < lines.Length; l++)
+            {
+                if (l > 0) hash = (hash ^ '\n') * 1099511628211UL;
+                foreach (char c in lines[l])
+                {
+                    hash = (hash ^ (byte)c) * 1099511628211UL;
+                    hash = (hash ^ (byte)(c >> 8)) * 1099511628211UL;
+                }
+            }
+            return hash.ToString("x16");
+        }
+
+        private string[] ReadDataLinesUntracked(string filename)
         {
             string path = Path.Combine(DataFolder, filename);
             if (File.Exists(path)) return File.ReadAllLines(path);
@@ -130,6 +206,7 @@ namespace LoreGen.Simulation
             InitializeLetterSounds();
             InitializePhoneticInventories();
             InitializeLanguageRules();
+            InitializeCommonNames();
             InitializeWorldRules();
             InitializeEdgePatterns();
             InitializeClimateTypes();
@@ -138,8 +215,28 @@ namespace LoreGen.Simulation
             InitializeTerrainTypes();
             InitializeTerrains();
             InitializeTerrainRules();
-            InitializeBiomePatterns();            
-        }        
+            InitializeBiomePatterns();
+            InitializeFeatureTypes();
+        }
+
+        /// <summary>
+        /// Loads in geographic feature types from "FeatureTypes.csv"
+        /// </summary>
+        public void InitializeFeatureTypes()
+        {
+            FeatureTypes = Features.FeatureType.Parse(ReadDataLines(Features.FeatureType.Filename));
+        }
+
+        /// <summary>
+        /// The geographic feature type with the given Id.
+        /// </summary>
+        /// <exception cref="KeyNotFoundException">No type has that Id</exception>
+        public Features.FeatureType FeatureType(string id)
+        {
+            Features.FeatureType type = FeatureTypes.FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (type == null) throw new KeyNotFoundException(Features.FeatureType.Filename + " has no feature type '" + id + "'.");
+            return type;
+        }
 
 
         /// <summary>
@@ -194,109 +291,111 @@ namespace LoreGen.Simulation
         }
 
         /// <summary>
+        /// Loads in the data for <see cref="CommonLanguage"/>
+        /// </summary>
+        public void InitializeCommonNames()
+        {
+            CommonNames = new CommonNameData(
+                ReadDataLines("CommonNameFlavors.csv"),
+                ReadDataLines("CommonNameTemplates.csv"),
+                ReadDataLines("CommonNameVocabulary.csv"),
+                LoadRules("CommonLanguageRules.csv"),
+                ReadDataLines("CommonNameWordTags.csv"),
+                ReadDataLines("CommonNameKindThemes.csv"));
+        }
+
+        /// <summary>
         /// Loads in language rule data from "LanguageRules.csv"
         /// </summary>
         public void InitializeLanguageRules()
         {
+            var r = LoadRules("LanguageRules.csv");
             LanguageRules = new LanguageRules();
-            string[] languageLines = ReadDataLines("LanguageRules.csv");
-            double[] languageInfo = new double[languageLines.Length];
-            for (int i =0; i<languageLines.Length;i++)
-            {
-                string[] line = languageLines[i].Split(new char[]{','});
-                languageInfo[i] = ToD(line[1]);
-            }
-            
-            LanguageRules.LongRimeProbability = languageInfo[0];
-            LanguageRules.LongRimeMin = languageInfo[1];
-            LanguageRules.LongRimeMax = languageInfo[2];
-            LanguageRules.LongRimeSkew = languageInfo[3];
-            LanguageRules.ComplexPreOnsetProbability = languageInfo[4];
-            LanguageRules.ComplexPreOnsetMin = languageInfo[5];
-            LanguageRules.ComplexPreOnsetMax = languageInfo[6];
-            LanguageRules.ComplexPreOnsetSkew = languageInfo[7];
-            LanguageRules.ComplexPostOnsetProbability = languageInfo[8];
-            LanguageRules.ComplexPostOnsetMin = languageInfo[9];
-            LanguageRules.ComplexPostOnsetMax = languageInfo[10];
-            LanguageRules.ComplexPostOnsetSkew = languageInfo[11];
-            LanguageRules.CodaProbability = languageInfo[12];
-            LanguageRules.CodaMin = languageInfo[13];
-            LanguageRules.CodaMax = languageInfo[14];
-            LanguageRules.CodaSkew = languageInfo[15];
-            LanguageRules.ComplexCodaProbability = languageInfo[16];
-            LanguageRules.ComplexCodaMin = languageInfo[17];
-            LanguageRules.ComplexCodaMax = languageInfo[18];
-            LanguageRules.ComplexCodaSkew = languageInfo[19];
-            LanguageRules.HyphenProbability = languageInfo[20];
-            LanguageRules.HyphenMin = languageInfo[21];
-            LanguageRules.HyphenMax = languageInfo[22];
-            LanguageRules.HyphenSkew = languageInfo[23];
-            LanguageRules.ApostropheProbability = languageInfo[24];
-            LanguageRules.FirstConsonantSkippedMin = languageInfo[25];
-            LanguageRules.FirstConsonantSkippedMax = languageInfo[26];
-            LanguageRules.FirstConsonantSkippedSkew = languageInfo[27];
-            LanguageRules.SyllablesMeanMin = languageInfo[28];
-            LanguageRules.SyllablesMeanMax = languageInfo[29];
-            LanguageRules.SyllablesMeanSkew = languageInfo[30];
-            LanguageRules.SyllablesStdDevMin = languageInfo[31];
-            LanguageRules.SyllablesStdDevMax = languageInfo[32];
-            LanguageRules.SyllablesStdDevSkew = languageInfo[33];            
-            LanguageRules.WordsMeanMin = languageInfo[34];
-            LanguageRules.WordsMeanMax = languageInfo[35];
-            LanguageRules.WordsMeanSkew = languageInfo[36];
-            LanguageRules.WordsStdDevMin = languageInfo[37];
-            LanguageRules.WordsStdDevMax = languageInfo[38];
-            LanguageRules.WordsStdDevSkew = languageInfo[39];
-            LanguageRules.ExoticnessMeanMin = languageInfo[40];
-            LanguageRules.ExoticnessMeanMax = languageInfo[41];
-            LanguageRules.ExoticnessMeanSkew = languageInfo[42];
-            LanguageRules.ExoticnessStdDevMin = languageInfo[43];
-            LanguageRules.ExoticnessStdDevMax = languageInfo[44];
-            LanguageRules.ExoticnessStdDevSkew = languageInfo[45];
-            LanguageRules.MaxSkewedElements = ToI(languageInfo[46]);
-                 }
+            LanguageRules.LongRimeProbability = r.D("LongRimeProbability");
+            LanguageRules.LongRimeMin = r.D("LongRimeMin");
+            LanguageRules.LongRimeMax = r.D("LongRimeMax");
+            LanguageRules.LongRimeSkew = r.D("LongRimeSkew");
+            LanguageRules.ComplexPreOnsetProbability = r.D("ComplexPreOnsetProbability");
+            LanguageRules.ComplexPreOnsetMin = r.D("ComplexPreOnsetMin");
+            LanguageRules.ComplexPreOnsetMax = r.D("ComplexPreOnsetMax");
+            LanguageRules.ComplexPreOnsetSkew = r.D("ComplexPreOnsetSkew");
+            LanguageRules.ComplexPostOnsetProbability = r.D("ComplexPostOnsetProbability");
+            LanguageRules.ComplexPostOnsetMin = r.D("ComplexPostOnsetMin");
+            LanguageRules.ComplexPostOnsetMax = r.D("ComplexPostOnsetMax");
+            LanguageRules.ComplexPostOnsetSkew = r.D("ComplexPostOnsetSkew");
+            LanguageRules.CodaProbability = r.D("CodaProbability");
+            LanguageRules.CodaMin = r.D("CodaMin");
+            LanguageRules.CodaMax = r.D("CodaMax");
+            LanguageRules.CodaSkew = r.D("CodaSkew");
+            LanguageRules.ComplexCodaProbability = r.D("ComplexCodaProbability");
+            LanguageRules.ComplexCodaMin = r.D("ComplexCodaMin");
+            LanguageRules.ComplexCodaMax = r.D("ComplexCodaMax");
+            LanguageRules.ComplexCodaSkew = r.D("ComplexCodaSkew");
+            LanguageRules.HyphenProbability = r.D("HyphenProbability");
+            LanguageRules.HyphenMin = r.D("HyphenMin");
+            LanguageRules.HyphenMax = r.D("HyphenMax");
+            LanguageRules.HyphenSkew = r.D("HyphenSkew");
+            LanguageRules.ApostropheProbability = r.D("ApostropheProbability");
+            LanguageRules.FirstConsonantSkippedMin = r.D("FirstConsonantSkippedMin");
+            LanguageRules.FirstConsonantSkippedMax = r.D("FirstConsonantSkippedMax");
+            LanguageRules.FirstConsonantSkippedSkew = r.D("FirstConsonantSkippedSkew");
+            LanguageRules.SyllablesMeanMin = r.D("SyllablesMeanMin");
+            LanguageRules.SyllablesMeanMax = r.D("SyllablesMeanMax");
+            LanguageRules.SyllablesMeanSkew = r.D("SyllablesMeanSkew");
+            LanguageRules.SyllablesStdDevMin = r.D("SyllablesStdDevMin");
+            LanguageRules.SyllablesStdDevMax = r.D("SyllablesStdDevMax");
+            LanguageRules.SyllablesStdDevSkew = r.D("SyllablesStdDevSkew");
+            LanguageRules.WordsMeanMin = r.D("WordsMeanMin");
+            LanguageRules.WordsMeanMax = r.D("WordsMeanMax");
+            LanguageRules.WordsMeanSkew = r.D("WordsMeanSkew");
+            LanguageRules.WordsStdDevMin = r.D("WordsStdDevMin");
+            LanguageRules.WordsStdDevMax = r.D("WordsStdDevMax");
+            LanguageRules.WordsStdDevSkew = r.D("WordsStdDevSkew");
+            LanguageRules.ExoticnessMeanMin = r.D("ExoticnessMeanMin");
+            LanguageRules.ExoticnessMeanMax = r.D("ExoticnessMeanMax");
+            LanguageRules.ExoticnessMeanSkew = r.D("ExoticnessMeanSkew");
+            LanguageRules.ExoticnessStdDevMin = r.D("ExoticnessStdDevMin");
+            LanguageRules.ExoticnessStdDevMax = r.D("ExoticnessStdDevMax");
+            LanguageRules.ExoticnessStdDevSkew = r.D("ExoticnessStdDevSkew");
+            LanguageRules.MaxSkewedElements = r.I("MaxSkewedElements");
+            r.Finish();
+        }
 
         /// <summary>
         /// Loads in world rule data from "WorldRules.csv"
         /// </summary>
         public void InitializeWorldRules()
         {
+            var r = LoadRules("WorldRules.csv");
             WorldRules = new WorldRules();
-            string[] worldLines = ReadDataLines("WorldRules.csv");
-            double[] worldInfo = new double[worldLines.Length];
-            for (int i = 0; i < worldLines.Length; i++)
-            {
-                string[] line = worldLines[i].Split(new char[] { ',' });
-                worldInfo[i] = ToD(line[1]);
-            }
-
-            WorldRules.ContinentsMin = ToI(worldInfo[0]);
-            WorldRules.ContinentsMax = ToI(worldInfo[1]);
-            WorldRules.WorldLengthMean = worldInfo[2];
-            WorldRules.WorldLengthStdDev = worldInfo[3];
-            WorldRules.WorldLengthMin = ToI(worldInfo[4]);
-            WorldRules.WorldLengthMax = ToI(worldInfo[5]);
-            WorldRules.WorldHeightLengthRatio = worldInfo[6];
-            WorldRules.SplitBlockMinimumPercentage = worldInfo[7];
-            WorldRules.RegionsMean = worldInfo[8];
-            WorldRules.RegionsStdDev = worldInfo[9];
-            WorldRules.RegionsMin = ToI(worldInfo[10]);
-            WorldRules.RegionsMax = ToI(worldInfo[11]);
-            WorldRules.ZoomScaleLarge = ToI(worldInfo[12]);
-            WorldRules.ZoomScaleSmall = ToI(worldInfo[13]);
-            WorldRules.CoastlineBorderMean = worldInfo[14];
-            WorldRules.CoastlineBorderStdDev = worldInfo[15];
-            WorldRules.CoastlineBorderMin = worldInfo[16];
-            WorldRules.CoastlineBorderMax = worldInfo[17];
-            WorldRules.SeasPerContinentMin = ToI(worldInfo[18]);
-            WorldRules.SeasPerContinentMax = ToI(worldInfo[19]);
-            WorldRules.ContinentPerSeaMin = worldInfo[20];
-            WorldRules.ContinentPerSeaMax = worldInfo[21];
-            WorldRules.ContinentInSeasTotalMin = worldInfo[22];
-            WorldRules.ContinentInSeasTotalMax = worldInfo[23];
-            WorldRules.MediterraneanSeaProbability = worldInfo[24];
-            WorldRules.ContinentCoastErosionMin = worldInfo[25];
-            WorldRules.ContinentCoastErosionMax = worldInfo[26];
+            WorldRules.ContinentsMin = r.I("ContinentsMin");
+            WorldRules.ContinentsMax = r.I("ContinentsMax");
+            WorldRules.WorldLengthMean = r.D("WorldLengthMean");
+            WorldRules.WorldLengthStdDev = r.D("WorldLengthStdDev");
+            WorldRules.WorldLengthMin = r.I("WorldLengthMin");
+            WorldRules.WorldLengthMax = r.I("WorldLengthMax");
+            WorldRules.WorldHeightLengthRatio = r.D("WorldHeightLengthRatio");
+            WorldRules.SplitBlockMinimumPercentage = r.D("SplitBlockMinimumPercentage");
+            WorldRules.RegionsMean = r.D("RegionsMean");
+            WorldRules.RegionsStdDev = r.D("RegionsStdDev");
+            WorldRules.RegionsMin = r.I("RegionsMin");
+            WorldRules.RegionsMax = r.I("RegionsMax");
+            WorldRules.ZoomScaleLarge = r.I("ZoomScaleLarge");
+            WorldRules.ZoomScaleSmall = r.I("ZoomScaleSmall");
+            WorldRules.CoastlineBorderMean = r.D("CoastlineBorderMean");
+            WorldRules.CoastlineBorderStdDev = r.D("CoastlineBorderStdDev");
+            WorldRules.CoastlineBorderMin = r.D("CoastlineBorderMin");
+            WorldRules.CoastlineBorderMax = r.D("CoastlineBorderMax");
+            WorldRules.SeasPerContinentMin = r.I("SeasPerContinentMin");
+            WorldRules.SeasPerContinentMax = r.I("SeasPerContinentMax");
+            WorldRules.ContinentPerSeaMin = r.D("ContinentPerSeaMin");
+            WorldRules.ContinentPerSeaMax = r.D("ContinentPerSeaMax");
+            WorldRules.ContinentInSeasTotalMin = r.D("ContinentInSeasTotalMin");
+            WorldRules.ContinentInSeasTotalMax = r.D("ContinentInSeasTotalMax");
+            WorldRules.MediterraneanSeaProbability = r.D("MediterraneanSeaProbability");
+            WorldRules.ContinentCoastErosionMin = r.D("ContinentCoastErosionMin");
+            WorldRules.ContinentCoastErosionMax = r.D("ContinentCoastErosionMax");
+            r.Finish();
         }
 
         /// <summary>
@@ -377,7 +476,13 @@ namespace LoreGen.Simulation
             {
                 string[] line = climateTypeLine.Split(new char[] { ',' });
                 int id = ToI(line[1]);
-                ClimateTypes.Add(new ClimateType(line[0], id,line[2], line[3]));
+                ClimateType climateType = new ClimateType(line[0], id, line[2], line[3]);
+                if (line.Length > 5 && line[4].Trim().Length > 0 && line[5].Trim().Length > 0)
+                {
+                    climateType.IdealTemperature = ToD(line[4]);
+                    climateType.IdealMoisture = ToD(line[5]);
+                }
+                ClimateTypes.Add(climateType);
             }
 
         }
@@ -426,8 +531,22 @@ namespace LoreGen.Simulation
             foreach(string terrainTypeLine in terrainTypeLines)
             {
                 string[] line = terrainTypeLine.Split(new char[] { ',' });
-                TerrainTypes.Add(new TerrainType(ToI(line[1]), line[0], line[2]));
+                TerrainType terrainType = new TerrainType(ToI(line[1]), line[0], line[2], line.Length > 3 && line[3].Trim().Length > 0 ? ToI(line[3]) : TerrainType.DefaultRelief);
+                if (line.Length > 4 && line[4].Trim().Length > 0) terrainType.Wetness = ToD(line[4]);
+                if (line.Length > 5 && line[5].Trim().Length > 0) terrainType.Trees = ToD(line[5]);
+                if (line.Length > 6 && line[6].Trim().Length > 0) terrainType.Color = ParseColor(line[6].Trim(), "TerrainTypes.csv");
+                if (line.Length > 7 && line[7].Trim().Length > 0)
+                    terrainType.RequiresFeature = line[7].Split('|').Select(id => id.Trim()).Where(id => id.Length > 0).ToList();
+                TerrainTypes.Add(terrainType);
             }
+        }
+
+        // A colour written as #RRGGBB
+        private static Drawing.Color ParseColor(string text, string file)
+        {
+            if (text.Length != 7 || text[0] != '#' || !int.TryParse(text.Substring(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int rgb))
+                throw new InvalidDataException(file + ": a colour must be written #RRGGBB, not '" + text + "'");
+            return Drawing.Color.FromArgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
         }
 
         /// <summary>
@@ -479,18 +598,12 @@ namespace LoreGen.Simulation
         /// <summary>
         /// Loads terrain rules from TerrainRules.csv. 
         /// </summary>
-        private void InitializeTerrainRules()
+        public void InitializeTerrainRules()
         {
+            var r = LoadRules("TerrainRules.csv");
             TerrainRules = new TerrainRules();
-            string[] terrainRulesLines = ReadDataLines("TerrainRules.csv");
-            double[] terrainInfo = new double[terrainRulesLines.Length];
-            for (int i = 0; i < terrainRulesLines.Length; i++)
-            {
-                string[] line = terrainRulesLines[i].Split(new char[] { ',' });
-                terrainInfo[i] = ToD(line[1]);
-            }
-
-            TerrainRules.CombinationWeightReducer = terrainInfo[0];
+            TerrainRules.CombinationWeightReducer = r.D("CombinationWeightReducer");
+            r.Finish();
         }
 
     }

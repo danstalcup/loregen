@@ -1,4 +1,6 @@
 @using LoreGen.WorldGen
+@using LoreGen.Diagnostics
+@inject Downloads Downloads
 @using Worldbuilder.Web.Services
 @implements IDisposable
 @inject WorldSession Session
@@ -13,9 +15,12 @@
         <h3>World</h3>
         <dl class="info">
             <dt>Seed</dt><dd>@Session.Seed</dd>
+            <dt>Generator</dt><dd>@GeneratorName (version @(world.GeneratorVersion))</dd>
+            <dt>Options</dt><dd>@SettingsText</dd>
             <dt>Grid size</dt><dd>@root.Width &times; @root.Height blocks</dd>
             <dt>Continents</dt><dd>@world.Continents.Count</dd>
             <dt>Oceans</dt><dd>@world.Oceans.Count</dd>
+            <dt>Features</dt><dd>@world.Features.Count</dd>
         </dl>
     </section>
     <section class="card">
@@ -32,12 +37,116 @@
     </section>
 </div>
 
+<section class="card">
+    <h3>World config</h3>
+    <p>
+        The seed, generator version, options and naming style that make exactly this world@(Session.TracedPath != null ? ", plus the traced block, so the same log comes out too" : ""),
+        as JSON. Import it beside Generate to make the world again.
+    </p>
+    <div class="block-actions">
+        <button class="btn" @onclick="DownloadConfig">Download config (.json)</button>
+        <button class="btn" @onclick="CopyConfig">Copy to clipboard</button>
+    </div>
+    @if (configMessage != null)
+    {
+        <p class="@(configCopyFailed ? "error" : "ok")" role="status">@configMessage</p>
+    }
+</section>
+
+<section class="card">
+    <h3>Generation log</h3>
+    @if (world.Log == null)
+    {
+        <p class="muted">This world was made with the log off. Choose a log level beside Generate and generate it again; the same seed and options give the same world.</p>
+    }
+    else
+    {
+        <p>
+            @world.Log.Level level@(Session.TracedPath != null ? $", traced around block {Session.TracedPath}" : ""):
+            @world.Log.Events.Count.ToString("N0") events@(world.Log.DroppedCount > 0 ? $" ({world.Log.DroppedCount:N0} more not kept: over the limit)" : "").
+        </p>
+        <button class="btn" @onclick="DownloadLog">Download log (.jsonl)</button>
+        <p class="hint">
+            One JSON object per line: a header naming the world and explaining the format, the events in order (each step,
+            every decision with its inputs and alternatives, and every change to a recorded block's status), and a summary
+            of the world's entities. Detail made by zooming in is added as you explore. To look into one odd spot, select
+            it on the map and use <strong>Trace this block</strong>, then download its block report or this log.
+        </p>
+    }
+</section>
+
+@if (Session.LastCompletedRun is { } log)
+{
+    <details class="card generation-log">
+        <summary>Generation log <span class="muted">&mdash; @log.StepCount steps, @GenerationProgress.Millis(log.WorkTime) of work, @($"{log.Elapsed.TotalSeconds:0.0}") s in all</span></summary>
+        <table>
+            <thead><tr><th>Step</th><th class="num">Time</th><th class="num">Share</th></tr></thead>
+            <tbody>
+                @for (int i = 0; i < log.StepCount; i++)
+                {
+                    <tr>
+                        <td>@log.StepNames[i]</td>
+                        <td class="num">@GenerationProgress.Millis(log.Durations[i])</td>
+                        <td class="num">@Share(log.Durations[i], log.WorkTime)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <p class="hint">The difference between the work and the total is time spent redrawing the page between steps.</p>
+    </details>
+}
+
+@if (world.Features.Count > 0)
+{
+    <section class="card">
+        <h3>Geographic features</h3>
+        <table>
+            <thead><tr><th>Name</th><th>Type</th><th>Scope</th><th>Part of</th><th>Continent</th><th class="num">Blocks</th><th class="num">Pieces</th></tr></thead>
+            <tbody>
+                @foreach (var f in world.Features)
+                {
+                    <tr>
+                        <td>@f.Name</td>
+                        <td>@f.Type.Name</td>
+                        <td>@f.Scope</td>
+                        <td>@f.Parent?.Name</td>
+                        <td>@string.Join(", ", f.Footprint.Blocks.Select(b => b.Status.Continent?.Name).Where(n => n != null).Distinct())</td>
+                        <td class="num">@f.Footprint.Count</td>
+                        <td class="num">@f.Footprint.Pieces().Count</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@if (world.Plates.Count > 0)
+{
+    <section class="card">
+        <h3>Tectonic plates</h3>
+        <table>
+            <thead><tr><th>Name</th><th>Crust</th><th>Drifting</th><th class="num">Blocks</th></tr></thead>
+            <tbody>
+                @foreach (var p in world.Plates)
+                {
+                    <tr>
+                        <td>@p.Name</td>
+                        <td>@(p.Continental ? "Continental" : "Oceanic")</td>
+                        <td>@p.Heading</td>
+                        <td class="num">@p.Blocks.Count</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
 @foreach (var c in world.Continents)
 {
     <section class="card">
         <h3>@c.Name <span class="muted">&mdash; @LandBlocks(c) land blocks</span></h3>
         <table>
-            <thead><tr><th>Region</th><th>Biome</th><th>Language</th><th class="num">Land blocks</th><th class="num">Areas</th></tr></thead>
+            <thead><tr><th>Region</th><th>Biome</th><th>Language</th><th>Subregions</th><th class="num">Land blocks</th><th class="num">Areas</th></tr></thead>
             <tbody>
                 @foreach (var r in c.Regions)
                 {
@@ -45,6 +154,7 @@
                         <td>@r.Name</td>
                         <td>@r.Biome?.Name</td>
                         <td>@r.Language?.LanguageName</td>
+                        <td>@(r.Subregions == null ? "not yet explored" : string.Join(", ", r.Subregions.Select(x => x.Name)))</td>
                         <td class="num">@r.RegionArea.BlocksList.Count(b => b.Status.WaterStatus != WorldBlockWaterStatus.Water)</td>
                         <td class="num">@r.RegionArea.ContiguousAreas().Count</td>
                     </tr>
@@ -56,8 +166,56 @@
 
 @code {
     protected override void OnInitialized() => Session.Changed += OnChanged;
-    private void OnChanged() => InvokeAsync(StateHasChanged);
+    private void OnChanged()
+    {
+        configMessage = null; // it was about the previous world
+        InvokeAsync(StateHasChanged);
+    }
     public void Dispose() => Session.Changed -= OnChanged;
+
+    private string SettingsText
+    {
+        get
+        {
+            var settings = Session.Engine.World.GeneratorSettings;
+            if (settings.Count == 0) return "defaults";
+            var options = Session.OptionsFor(Session.Engine.World.GeneratorId);
+            return string.Join(", ", settings.Select(s =>
+            {
+                var option = options.FirstOrDefault(o => string.Equals(o.Key, s.Key, StringComparison.OrdinalIgnoreCase));
+                return option == null ? $"{s.Key} {s.Value}" : $"{option.Name} {option.Format(s.Value)}";
+            }));
+        }
+    }
+
+    private string GeneratorName =>
+        Session.Generators.FirstOrDefault(g => g.Id == Session.Engine.World.GeneratorId)?.DisplayName ?? Session.Engine.World.GeneratorId;
+
+    private string configMessage;
+    private bool configCopyFailed;
+
+    private async Task DownloadConfig()
+    {
+        configMessage = null;
+        await Downloads.SaveText(Session.FileName("config", "json"), Session.CurrentConfig().ToJson(), "application/json");
+    }
+
+    private async Task CopyConfig()
+    {
+        configCopyFailed = !await Downloads.CopyText(Session.CurrentConfig().ToJson());
+        configMessage = configCopyFailed ? "The browser would not let the page use the clipboard. Download the config instead." : "Copied the config.";
+    }
+
+    private async Task DownloadLog()
+    {
+        var world = Session.Engine.World;
+        if (world.Log == null) return;
+        string what = Session.TracedPath != null ? "trace-" + Session.TracedPath.Replace(',', '.').Replace('/', '_') : "log";
+        await Downloads.SaveText(Session.FileName(what, "jsonl"), world.Log.ToJsonLines(world), "application/x-ndjson");
+    }
+
+    private static string Share(TimeSpan part, TimeSpan whole) =>
+        whole.Ticks == 0 ? "" : $"{100.0 * part.Ticks / whole.Ticks:0}%";
 
     private static int LandBlocks(Continent c) =>
         c.ContinentArea.BlocksList.Count(b => b.Status.WaterStatus == WorldBlockWaterStatus.Land || b.Status.WaterStatus == WorldBlockWaterStatus.Coastline);

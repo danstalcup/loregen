@@ -1,5 +1,8 @@
 @using System.Globalization
 @using LoreGen.WorldDisplay
+@using LoreGen.Diagnostics
+@using LoreGen.WorldGen
+@inject Downloads Downloads
 @using Worldbuilder.Web.Services
 @implements IAsyncDisposable
 @inject WorldSession Session
@@ -9,25 +12,57 @@
     <div class="map-main">
         <div class="map-toolbar">
             <div class="breadcrumb">
-                <button class="btn" disabled="@(!Map.CanZoomOut)" @onclick="ZoomOut">&larr; Back</button>
-                <strong>@Map.Title</strong>
+                <button class="btn" disabled="@(!Map.CanZoomOut || detailing)" @onclick="ZoomOut">&larr; Back</button>
+                <div class="crumbs">
+                    <span class="trail">@string.Join(" › ", Map.Trail)</span>
+                    <strong>@Map.Title</strong>
+                </div>
+                @if (Map.Zoom == MapZoom.Block)
+                {
+                    <div class="pan" role="group" aria-label="Move to the neighbouring block">
+                        <button class="btn" title="West" aria-label="West" disabled="@(!Map.CanPan(-1, 0) || detailing)" @onclick="() => Pan(-1, 0)">&larr;</button>
+                        <button class="btn" title="North" aria-label="North" disabled="@(!Map.CanPan(0, -1) || detailing)" @onclick="() => Pan(0, -1)">&uarr;</button>
+                        <button class="btn" title="South" aria-label="South" disabled="@(!Map.CanPan(0, 1) || detailing)" @onclick="() => Pan(0, 1)">&darr;</button>
+                        <button class="btn" title="East" aria-label="East" disabled="@(!Map.CanPan(1, 0) || detailing)" @onclick="() => Pan(1, 0)">&rarr;</button>
+                    </div>
+                }
             </div>
             <div class="map-options">
                 <label>Colour by
-                    <select value="@Map.Context" @onchange="OnContextChanged">
-                        @foreach (var c in MapView.Contexts)
+                    <select value="@Map.Context" disabled="@Map.UseTiles" @onchange="OnContextChanged">
+                        @foreach (var c in Map.AvailableContexts)
                         {
                             <option value="@c">@c</option>
                         }
                     </select>
                 </label>
+                <label class="check" title="Draw terrain tiles from the tileset image instead of colours"><input type="checkbox" checked="@Map.UseTiles" @onchange="OnTilesChanged" /> Tileset</label>
                 <label class="check"><input type="checkbox" checked="@Map.HiDef" @onchange="OnHiDefChanged" /> High detail</label>
+                <label class="check" title="Clicking a square adds it to the selection (or removes it) instead of selecting it alone. Ctrl-, Cmd- or Shift-click does the same at any time."><input type="checkbox" @bind="multiSelect" /> Select several</label>
+                @if (Map.SquaresCanHaveDetail)
+                {
+                    var missing = Map.SquaresWithoutDetail().Count;
+                    <button class="btn" disabled="@(missing == 0 || detailing)" @onclick="GenerateDetails"
+                            title="Make the finer detail inside every square of this block at once, and show it">
+                        @(missing == 0 ? "Details generated" : "Generate details")
+                    </button>
+                }
             </div>
         </div>
         <div class="canvas-wrap">
             <canvas @ref="canvas" class="map-canvas" style="@CanvasStyle"></canvas>
         </div>
-        <p class="hint">Click a square for details. Double-click to zoom into a continent, then a region.</p>
+        <p class="hint">
+            @if (detailing)
+            {
+                <span class="detailing" role="status">Adding detail&hellip;@(detailTotal > 0 ? $" {detailDone} of {detailTotal} squares" : "")</span>
+            }
+            else
+            {
+                <span>Squares are @Map.CellSize across.</span>
+            }
+            Click a square for details; Ctrl-, Cmd- or Shift-click to select several. Double-click to zoom into a continent, then a region, then ever smaller blocks down to 100 m.
+        </p>
     </div>
 
     <aside class="map-side">
@@ -45,9 +80,54 @@
                         <dt>@line.Label</dt>
                         <dd>@line.Value</dd>
                     }
+                    <dt>Path</dt>
+                    <dd><code>@GenerationLog.BlockPath(Map.Selected)</code>@(Session.TracedPath == GenerationLog.BlockPath(Map.Selected) ? " (traced)" : "")</dd>
                 </dl>
+                <div class="block-actions">
+                    <button class="btn" @onclick="DownloadReport" title="Everything about why this block is the way it is, as JSON, including its history from the generation log">Download block report</button>
+                    <button class="btn" disabled="@(detailing || Session.IsGenerating)" @onclick="TraceSelected"
+                            title="Generate this world again (it comes out the same) with the log recording every decision about this block, the blocks around it and their detail">Trace this block</button>
+                </div>
+                @if (traceError != null)
+                {
+                    <p class="error" role="alert">@traceError</p>
+                }
             }
         </section>
+        @if (Map.Selection.Count > 1 || (Map.Selection.Count == 1 && Map.Selection[0] != Map.Selected) || copyMessage != null)
+        {
+            <section class="card selection-card">
+                <h3>Selection (@Map.Selection.Count @(Map.Selection.Count == 1 ? "block" : "blocks"))</h3>
+                <ul class="selection-list">
+                    @foreach (var block in Map.Selection.Take(MaxListed))
+                    {
+                        var b = block;
+                        <li class="@(b == Map.Selected ? "current" : null)">
+                            <code>@GenerationLog.BlockPath(b)</code>
+                            <span class="muted">@b.ScaleName</span>
+                            <button class="link-btn" title="Remove from the selection" aria-label="Remove @GenerationLog.BlockPath(b) from the selection" @onclick="() => Deselect(b)">&times;</button>
+                        </li>
+                    }
+                </ul>
+                @if (Map.Selection.Count > MaxListed)
+                {
+                    <p class="muted">…and @(Map.Selection.Count - MaxListed) more.</p>
+                }
+                <div class="block-actions">
+                    <button class="btn" disabled="@(Map.Selection.Count == 0)" @onclick="CopySelection"
+                            title="Copy the selected blocks to the clipboard as a JSON list: each block's path, size, position, status and features">Copy as JSON</button>
+                    @if (copyFailed)
+                    {
+                        <button class="btn" disabled="@(Map.Selection.Count == 0)" @onclick="DownloadSelection">Download instead</button>
+                    }
+                    <button class="btn" disabled="@(Map.Selection.Count == 0)" @onclick="ClearSelection">Clear</button>
+                </div>
+                @if (copyMessage != null)
+                {
+                    <p class="@(copyFailed ? "error" : "ok")" role="status">@copyMessage</p>
+                }
+            </section>
+        }
         <section class="card">
             <h3>Legend</h3>
             <ul class="legend">
@@ -70,6 +150,8 @@
     private DotNetObjectReference<MapTab> self;
     private bool dirty = true;
     private bool attached;
+    private bool detailing; // making the detail of a block being zoomed into, or of every square ("Generate details")
+    private int detailDone, detailTotal;
     private List<LegendEntry> legend = new();
     private (int X, int Y, int Width, int Height) bounds;
 
@@ -119,29 +201,70 @@
             var (rects, entries) = Map.Build();
             bounds = Map.GetBounds();
             legend = entries;
-            await module.InvokeVoidAsync("draw", canvas, bounds.Width, bounds.Height, rects, Map.SelectedRect());
+            await module.InvokeVoidAsync("draw", canvas, bounds.Width, bounds.Height, rects, Map.SelectedRect(), Map.SelectionRects());
             StateHasChanged(); // legend + aspect ratio
         }
     }
 
     [JSInvokable]
-    public async Task OnMapPointer(double fx, double fy, bool doubleClick)
+    public async Task OnMapPointer(double fx, double fy, bool doubleClick, bool toggle)
     {
         var block = Map.BlockAt(fx, fy);
         if (block == null) return;
-        if (doubleClick)
+        toggle |= multiSelect;
+        if (doubleClick && Map.CanZoomInto(block) && !toggle)
         {
-            var before = Map.Zoom;
-            Map.ZoomInto(block);
-            if (Map.Zoom != before)
-            {
-                Redraw();
-                return;
-            }
+            if (detailing) return;
+            await WithDetail(Map.NeedsDetail(block), () => Map.ZoomInto(block));
+            return;
         }
-        Map.Select(block);
-        await module.InvokeVoidAsync("setSelection", canvas, Map.SelectedRect());
+        if (doubleClick) return; // its two clicks have already toggled the block
+        if (toggle) Map.ToggleSelect(block);
+        else Map.Select(block);
+        copyMessage = null;
+        await ShowSelection();
         StateHasChanged();
+    }
+
+    private Task ShowSelection() =>
+        module == null ? Task.CompletedTask : module.InvokeVoidAsync("setSelection", canvas, Map.SelectedRect(), Map.SelectionRects()).AsTask();
+
+    private const int MaxListed = 50;
+    private bool multiSelect;
+    private string copyMessage;
+    private bool copyFailed;
+
+    private string SelectionJson() => BlockReport.WriteList(Session.Engine.World, Map.Selection);
+
+    private async Task CopySelection()
+    {
+        if (Map.Selection.Count == 0) return;
+        int count = Map.Selection.Count;
+        copyFailed = !await Downloads.CopyText(SelectionJson());
+        copyMessage = copyFailed
+            ? "The browser would not let the page use the clipboard."
+            : $"Copied {count} {(count == 1 ? "block" : "blocks")} as JSON.";
+    }
+
+    private async Task DownloadSelection()
+    {
+        if (Map.Selection.Count == 0) return;
+        await Downloads.SaveText(Session.FileName("blocks", "json"), SelectionJson(), "application/json");
+    }
+
+    private async Task Deselect(WorldBlock block)
+    {
+        Map.Deselect(block);
+        copyMessage = null;
+        await ShowSelection();
+    }
+
+    private async Task ClearSelection()
+    {
+        Map.ClearSelection();
+        copyMessage = null;
+        copyFailed = false;
+        await ShowSelection();
     }
 
     private void Redraw()
@@ -149,6 +272,73 @@
         dirty = true;
         Prepare();
         StateHasChanged();
+    }
+
+    // Makes the detail of every square in the current block view, a row at a time so the page can show progress, then
+    // shows it (High detail draws each square's detail)
+    private async Task GenerateDetails()
+    {
+        var squares = Map.SquaresWithoutDetail();
+        if (squares.Count == 0 || detailing) return;
+        detailing = true;
+        detailTotal = squares.Count;
+        detailDone = 0;
+        try
+        {
+            for (int i = 0; i < squares.Count; i++)
+            {
+                if (i % 10 == 0)
+                {
+                    StateHasChanged();
+                    await Task.Delay(1);
+                }
+                Map.MakeDetail(squares[i]);
+                detailDone = i + 1;
+            }
+        }
+        finally
+        {
+            detailing = false;
+            detailTotal = 0;
+        }
+        Map.HiDef = true;
+        Redraw();
+    }
+
+    private string traceError;
+
+    private async Task DownloadReport()
+    {
+        var block = Map.Selected;
+        if (block == null) return;
+        string path = GenerationLog.BlockPath(block).Replace(',', '.').Replace('/', '_');
+        await Downloads.SaveText(Session.FileName("block-" + path, "json"), BlockReport.Write(Session.Engine.World, block), "application/json");
+    }
+
+    private async Task TraceSelected()
+    {
+        if (Map.Selected == null) return;
+        traceError = null;
+        try { await Session.TraceAsync(Map.Selected); }
+        catch (Exception ex) { traceError = "Tracing failed: " + ex.Message; }
+        Redraw();
+    }
+
+    private Task Pan(int dx, int dy) => WithDetail(Map.PanNeedsDetail(dx, dy), () => Map.Pan(dx, dy));
+
+    // Runs a change of view, first showing that detail is being made if it has to be (so the page can say so before the
+    // work starts), then redraws
+    private async Task WithDetail(bool needsDetail, Action change)
+    {
+        if (needsDetail)
+        {
+            detailing = true;
+            StateHasChanged();
+            await Task.Delay(1);
+        }
+        try { change(); }
+        finally { detailing = false; }
+        Redraw();
     }
 
     private void ZoomOut()
@@ -160,6 +350,12 @@
     private void OnContextChanged(ChangeEventArgs e)
     {
         if (Enum.TryParse<MapContext>(e.Value?.ToString(), out var ctx)) Map.Context = ctx;
+        Redraw();
+    }
+
+    private void OnTilesChanged(ChangeEventArgs e)
+    {
+        Map.UseTiles = e.Value is bool b && b;
         Redraw();
     }
 

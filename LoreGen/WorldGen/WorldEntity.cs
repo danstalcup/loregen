@@ -59,6 +59,19 @@ namespace LoreGen.WorldGen
         /// </summary>
         Sea,
 
-        Landform
+        /// <summary>
+        /// A geographic feature: a mountain range, desert, lake...
+        /// </summary>
+        GeographicFeature,
+
+        /// <summary>
+        /// A tectonic plate
+        /// </summary>
+        TectonicPlate,
+
+        /// <summary>
+        /// A subregion: a named stretch of one kind of land within a region
+        /// </summary>
+        Subregion
     }
 }

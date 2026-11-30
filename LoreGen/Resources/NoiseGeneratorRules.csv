@@ -1,0 +1,139 @@
+# Key,Value,Description  -- settings for the noise world generator; rows may appear in any order.
+LandFractionMean,0.32,Share of the map that is land (mean)
+LandFractionStdDev,0.06,Share of the map that is land (std dev)
+LandFractionMin,0.18,Share of the map that is land (min)
+LandFractionMax,0.5,Share of the map that is land (max)
+LandFraction,0,Exact share of the map that is land (0 chooses at random from the mean and std dev above)
+ContinentCentres,0,Exact number of continent centres to start from (0 chooses at random from the continent counts in WorldRules.csv)
+RegionTarget,0,Exact total number of regions to aim for (0 chooses at random from the region counts in WorldRules.csv)
+TemperatureOffset,0,Shifts the whole world warmer (positive) or colder (negative); 0 is as usual
+Octaves,6,Layers of noise (more is more detailed coastlines)
+Frequency,3.5,Size of the broadest features (larger is smaller features)
+Lacunarity,2,How fast each layer's frequency grows
+Persistence,0.6,How fast each layer's strength fades (lower is smoother)
+WarpStrength,0.7,How much the coastlines are bent into winding shapes (0 is none)
+MaskStrength,0.3,How strongly land gathers around the continent centres (0 is pure noise and 1 is smooth blobs)
+MaskRadiusMin,0.18,Size of the area around each continent centre (min; 1 is the map height)
+MaskRadiusMax,0.38,Size of the area around each continent centre (max)
+EdgeBorder,0.08,Width of the border where land fades into ocean at the map edge (share of the map)
+MinLandmassBlocks,8,Smallest island that is kept (in blocks)
+MinSeaBlocks,4,Smallest enclosed body of water that is kept (in blocks); smaller ones are filled in
+CoastDetail,1,Whether blocks along coasts get a finer grid of sub-blocks (1 = yes and 0 = no; 0 is lighter on memory)
+DetailStrength,0.12,How much fine wiggle is added to coastlines (0 is a smooth curve)
+CoastWarp,1,How far coastlines bend away from the smooth coarse outline into bays and headlands (about twice the typical distance in blocks; 0 keeps the smooth outline)
+DetailRange,0.3,How far from the coast the wiggle reaches (share of the elevation range)
+DetailFrequency,2.5,Size of the wiggles (larger is smaller wiggles; per block)
+DetailOctaves,3,Layers of fine wiggle
+DetailMinIsletCells,12,Smallest fine-grained islet kept (in sub-blocks); smaller specks of land are dropped (1 keeps all)
+ClimateFrequency,1.5,Size of the broad climate patterns (larger is smaller patterns)
+ClimateOctaves,4,Layers of detail in the climate patterns
+TemperatureLapse,0.4,How much colder high ground is (temperature lost at the highest point)
+TemperatureNoise,0.1,How much temperature varies at random from the plain equator-to-pole pattern
+MoistureNoiseWeight,0.4,How much moisture comes from broad random patterns
+MoistureCoastWeight,0.3,How much moisture comes from being near water
+MoistureLatitudeWeight,0.3,How much moisture follows latitude (wet equator and mid-latitudes and dry in between)
+MoistureReach,10,How far from water (in blocks) the coastal effect reaches
+MoistureElevationGain,0.15,How much wetter high ground is
+MoistureColdPenalty,0.65,How much drier cold places are (0 is not at all and 1 is no moisture at the coldest)
+ContourFlatFrom,0.25,Terrain roughness from which a region counts as flat (not lowlands)
+ContourHillyFrom,0.44,Terrain roughness from which a region counts as hilly
+ContourJaggedFrom,0.58,Terrain roughness from which a region counts as jagged
+ContourMountainousFrom,0.7,Terrain roughness from which a region counts as mountainous
+BiomeTemperatureWeight,3,How much matching temperature matters when choosing a region's biome
+BiomePrecipitationWeight,1.5,How much matching moisture matters when choosing a region's biome
+BiomeContourWeight,1,How much matching terrain roughness matters when choosing a region's biome
+TerrainReliefStrength,0.6,How strongly high ground favours steep terrain such as peaks (0 is not at all)
+TerrainClimateSpread,0.12,How far a place's temperature and moisture can be from a climate's ideal (ClimateTypes.csv) and still often get it (lower keeps terrain truer to the local climate)
+TerrainPatchSize,4,About how wide patches of one terrain are (in top-level blocks): neighbouring places draw their terrain alike within a patch (0 draws each place independently)
+TerrainSmoothing,0.75,How readily a top-level block takes the landscape (broad climate, ruggedness and tree cover) of most of the blocks around it: it does if that landscape fits it at least (1 - this) as well as its own (0 never; 1 whenever most neighbours share one)
+TerrainWetStrength,4,How strongly wet ground favours wet terrain such as marshes (0 is not at all)
+TerrainTreeStrength,4,How strongly wet and warm ground favours wooded terrain (0 is not at all)
+WetlandFrom,0.7,How much water flat ground must hold (moisture plus river and lake water) before it starts to turn to marsh
+TreeMoistureFrom,0.3,How much water ground must hold for trees to start growing
+TreeMoistureFull,0.7,How much water ground must hold to be fully wooded
+TreeTemperatureFrom,0.15,Temperature below which no trees grow (they thin out over the 0.15 above it)
+TreeLineRelief,3.5,Terrain relief (0 flat to 4 peaks) above which no trees grow (they thin out over the step below it)
+RiverHydration,0.25,How much wetter ground is where a large river's worth of water flows through it
+LakeHydration,0.3,How much wetter ground is in the hollow of a lake and beside its shore
+ElevationPerRelief,0.25,How much elevation is a step up in terrain relief (lower is steeper terrain sooner)
+RegionSeedCandidates,8,How hard region centres try to be far apart (candidates tried for each; 1 is purely random)
+RegionSlopeWeight,10,How hard it is for a region to spread up or down a slope (higher keeps borders on steep ground)
+RegionHeightWeight,1.5,How hard it is for a region to spread onto high ground (higher keeps borders on ridges)
+RegionClimateWeight,6,How hard it is for a region to spread across a change of temperature or moisture
+RegionJitter,0.4,Random unevenness in how far regions spread (higher gives more ragged borders)
+RegionBorderDetail,1,Whether blocks on region borders get a finer grid of sub-blocks with winding borders (1 = yes and 0 = no)
+RegionBorderWarp,0.2,How far region borders can wander from straight (in blocks)
+RegionBorderFrequency,1.2,How often region borders wander (higher is more wiggles)
+RegionMinBlocks,3,Smallest region kept (in blocks); smaller ones are merged into the neighbour they share the most border with (1 keeps all)
+RegionTerrainWeight,4,How hard it is for a region to spread from one kind of landscape to another (climate, ruggedness and cover of its terrain), and so how closely regions follow the terrain
+RegionZoneMinBlocks,4,Smallest stretch of one landscape and set of features (in blocks) that gets a region of its own; smaller stretches join a neighbouring region
+BiomeTerrainWeight,4,How strongly a region's biome is chosen to fit the terrain in it rather than only its average climate
+RegionFeatureWeight,3,How hard it is for a region to spread into or out of a geographic feature such as a mountain range (higher makes region borders follow feature edges)
+MountainRanges,1,Whether high ground is gathered into named mountain ranges (1 = yes and 0 = no)
+MountainElevationFrom,0.6,How high land must be to count as part of a mountain range (share of the height of the highest point)
+MountainRangeMinBlocks,3,Smallest mountain range kept (in blocks of high ground)
+MountainRangeGap,1,Longest pass a mountain range can be broken by and still count as one range (in blocks; 0 means the range must be unbroken)
+MountainPassShare,0.8,How high a pass must be to join two parts of a range (share of MountainElevationFrom; lower lets ranges join across deeper gaps)
+FeatureDetail,1,Whether blocks along the edges of features (and all mountain range blocks) get a finer grid of sub-blocks so edges wind and ranges have crests (1 = yes and 0 = no)
+FeatureEdgeStrength,0.3,How far fractal detail can push a feature's edge such as a desert's (0 is a smooth curve; below 0.5)
+FeatureEdgeFrequency,2,How often a feature's edge wiggles (per block; higher is more wiggles)
+MountainRelief,0.3,How much ridged relief is added to the fine elevation of high ground (0 is smooth; the source of a range's crests)
+MountainReliefFrequency,1.5,How closely packed the crests of high ground are (per block; higher is more crests)
+Deserts,1,Whether dry warm land is gathered into named deserts (1 = yes and 0 = no)
+DesertMoistureTo,0.2,How dry land must be to count as desert (moisture; 0 is the driest land in the world)
+DesertTemperatureFrom,0.35,How warm land must be to count as desert (temperature; colder dry land is tundra or ice)
+DesertMinBlocks,3,Smallest desert kept (in blocks)
+SubRanges,1,Whether the main crests of each mountain range are found and named as subranges and massifs within it (1 = yes and 0 = no; needs FeatureDetail)
+SubRangeShare,0.2,Share of the sub-blocks in each mountain range block (the highest there) that count as crest
+SubRangeMinBlocks,8,Smallest crest kept as a subrange or massif (in sub-blocks)
+SubRangesPerRange,3,Most subranges and massifs named within one mountain range (the largest are kept)
+SubrangeElongationFrom,3.5,How long a crest must be for its size to be a subrange rather than a massif (spine length squared over size: a compact knot is about 1 and a line of n sub-blocks is n)
+PeaksPerRange,3,Most peaks named in one mountain range (the highest summits that stand clear by PeakProminenceFrom; 0 = none; needs FeatureDetail)
+PassesPerRange,2,Most passes named in one mountain range (the deepest saddles between two summits that both stand clear by PeakProminenceFrom; 0 = none; needs FeatureDetail)
+PeakProminenceFrom,0.04,How far a summit must rise above the lowest ground joining it to any higher summit to count as a peak (elevation)
+DesertParts,1,Whether ergs (sand seas) and salt flats and oases are found within deserts (1 = yes and 0 = no; needs FeatureDetail)
+DesertRelief,0.04,Height of the gentle rises and hollows given to desert ground at fine detail (elevation; 0 is smooth)
+DesertReliefFrequency,2,How closely desert rises and hollows are spaced (per block)
+BasinDepthFrom,0.004,How deep a hollow with no outlet must be for its floor to count as a basin (elevation)
+SaltFlatMinBlocks,8,Smallest basin floor that is a salt flat (in sub-blocks; smaller deep hollows can be oases)
+SaltFlatsPerDesert,2,Most salt flats named in one desert (the largest are kept)
+OasesPerDesert,3,Most oases named in one desert (the deepest small hollows are kept)
+ErgShare,0.3,Share of a desert's ground (outside salt flats) that is sand sea
+ErgMinBlocks,12,Smallest sand sea kept as an erg (in sub-blocks)
+ErgsPerDesert,2,Most ergs named in one desert (the largest are kept)
+RainShadow,1,How much drier land in the lee of high ground is (0 = no rain shadow; 1 = a block below a barrier as high as the highest land gets none of its usual moisture)
+RainShadowReach,6,How far upwind (in blocks) high ground casts a rain shadow
+Hydrology,1,Whether water is run off the land into lakes and rivers (1 = yes and 0 = no)
+RunoffEvaporation,0.6,How much warmth cuts the water that runs off the land (0 = rain all runs off; 1 = the hottest land loses all of it)
+LakeDepthFrom,0.002,How deep a hollow in the land (with no outlet lower than its rim) must be to hold a lake (elevation)
+LakeEvaporation,0.6,How much water a lake loses to the air for each block of its basin: a basin fed less than this holds a smaller lake with no outflow (a salt lake)
+LakeAreaShare,0.2,Share of its hollow's area a lake fed to overflowing covers (less in proportion when it is fed less)
+LakeMinFill,0.15,Least share of a basin's evaporation its inflow must make up for it to hold a lake at all
+LakeMinBlocks,3,Smallest lake kept (in sub-blocks)
+RiverFlowFrom,1,How much water (the runoff of this many well-watered blocks) a river must carry to be named as a large river
+RiverMinBlocks,3,Shortest large river kept (in blocks)
+RiverMeander,0.22,How much rivers wind between the points they must pass (0 is straight)
+RiverWidth,1.5,How wide (in km) a large river is where it first carries RiverFlowFrom of water; it widens downstream
+WaterFeatures,1,Whether oceans and seas are geographic features with bays and straits found in them (1 = yes and 0 = no)
+BayEnclosure,5,How many of the eight directions from open water must meet land within BayReach for it to count as part of a bay
+BayReach,6,How far (in sub-blocks) to look for land around water when finding bays
+BayMinBlocks,8,Smallest bay kept (in sub-blocks)
+BaysPerBody,4,Most bays named in one ocean or sea (the largest are kept)
+StraitMaxWidth,3,Widest water (in sub-blocks between land on opposite sides) that counts as a strait
+StraitMinBlocks,3,Smallest strait kept (in sub-blocks)
+StraitsPerBody,3,Most straits named in one ocean or sea (the longest are kept)
+ZoomCoastWiggle,0.5,How far coasts and lake shores wander inside blocks made when zooming in below the world's own detail (about twice the typical distance as a share of a block of the level above; 0 keeps them to the coarser outline)
+ZoomRelief,0.02,How much rise and fall (elevation) zooming in adds inside a 10 km block; it halves with each finer level (100 km blocks made by zooming get none, like those made with the world)
+ZoomBorderWarp,0.4,How far region borders, and the borders of the terrain carried on from the level above, wander inside blocks made when zooming in (in blocks of the level above)
+ZoomTerrainKeep,0.5,Share of the ground inside a zoomed-in block that keeps the terrain of the block above where that terrain still fits (the rest is drawn afresh)
+SubregionBlocks,30,About how many 100 km blocks of land make up one subregion (regions are divided into subregions along their landscapes when first zoomed into)
+SubregionsMax,12,Most subregions one region is divided into
+VolcanoesPerRange,2,Most volcanoes in a mountain range where ocean floor dives under a plate (tectonic worlds only; 0 = none)
+PeninsulaMinBlocks,25,Smallest peninsula named (in 100 km blocks; 0 = none)
+GlacialFeatures,1,Whether ice sheets, glaciers and fjords are found (1 = yes and 0 = no)
+IceSheetTemperature,0.12,Land this cold or colder (temperature) lies under an ice sheet, where enough of it lies together
+IceSheetMinBlocks,3,Smallest ice sheet (in top-level blocks)
+GlacierTemperature,0.22,The snowline: high ground in a mountain range this cold or colder (temperature, cooled by its own height) holds glaciers
+FjordTemperature,0.3,Narrow sea inlets on coasts this cold or colder (temperature) between high shores are fjords
+CaveChance,0.1,Chance that a 100 km block of rugged, wet mountain ground holds a cave system (found when zooming in; 0 = none)
+CraterChance,0.01,Chance that a 100 km block of land holds an impact crater (found when zooming in; 0 = none)

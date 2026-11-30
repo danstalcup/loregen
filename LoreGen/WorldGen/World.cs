@@ -33,239 +33,215 @@ namespace LoreGen.WorldGen
         /// </summary>
         public WorldBlock WorldBlock;
 
-        private WorldRules Rules
+        /// <summary>
+        /// The plates of the world's crust, for generators that model plate tectonics (empty for those that don't).
+        /// </summary>
+        public List<TectonicPlate> Plates = new List<TectonicPlate>();
+
+        private readonly List<Features.GeographicFeature> features = new List<Features.GeographicFeature>();
+        private Features.FeatureIndex featureIndex;
+
+        /// <summary>
+        /// The world's geographic features (mountain ranges, deserts, lakes...), in the order they were added. A world may
+        /// have none. Add features with <see cref="AddFeature"/>.
+        /// </summary>
+        public IReadOnlyList<Features.GeographicFeature> Features { get { return features; } }
+
+        /// <summary>
+        /// Adds a geographic feature to the world.
+        /// </summary>
+        /// <exception cref="ArgumentException">The feature belongs to another world or was already added</exception>
+        public void AddFeature(Features.GeographicFeature feature)
         {
-            get
+            if (feature == null) throw new ArgumentNullException("feature");
+            if (feature.World != this) throw new ArgumentException("That feature belongs to another world.", "feature");
+            if (features.Contains(feature)) throw new ArgumentException("That feature was already added.", "feature");
+            features.Add(feature);
+            featureIndex?.Add(feature);
+            Diagnostics.GenerationLog log = SimEngine?.Log;
+            if (log != null && log.Wants(Diagnostics.LogLevel.Decisions))
             {
-                return SimEngine.SimData.WorldRules;
+                var blocks = feature.Footprint.Blocks;
+                log.Add("create", "feature", "Added " + feature.Type.Id + " feature '" + feature.Name + "' of " + blocks.Count + " blocks.")
+                    .With("feature", feature)
+                    .With("featureType", feature.Type)
+                    .With("scope", feature.Scope)
+                    .With("depth", feature.Depth)
+                    .With("blocks", blocks.Count)
+                    .With("parent", feature.Parent)
+                    .With("bounds", Diagnostics.GenerationLog.Bounds(blocks))
+                    .With("spine", feature.Spine.Count > 0 ? (object)feature.Spine.Count : null);
             }
         }
 
         /// <summary>
-        /// Just does basic initialization. To generate a random world, use the static GenerateWorld method
+        /// The features covering a block, at any depth, in the order they were added. For a block coarser than a feature's
+        /// scope, a feature counts if any of it lies inside the block (see <see cref="Features.FeatureFootprint.Contains"/>).
+        /// </summary>
+        public IReadOnlyList<Features.GeographicFeature> FeaturesAt(WorldBlock block)
+        {
+            if (block == null || features.Count == 0) return Array.Empty<Features.GeographicFeature>();
+            if (featureIndex == null) featureIndex = new Features.FeatureIndex(features);
+            return featureIndex.At(block);
+        }
+
+        /// <summary>
+        /// Makes the finer detail inside blocks when someone zooms in (see <see cref="EnsureChildren"/>). Set by generators
+        /// that can work it out from the world they made; null for those that can't, which then fill new children with
+        /// copies of their parent.
+        /// </summary>
+        public IBlockDetailer Detailer { get; set; }
+
+        /// <summary>
+        /// Makes sure a block has its grid of children, making them if need be. Use this rather than
+        /// <see cref="WorldBlock.InitializeChildBlocks"/> so the world's <see cref="Detailer"/> fills them in. Children are
+        /// made only once; with a detailer they are the same whatever order blocks are zoomed into.
+        /// </summary>
+        /// <returns>True if the block has children, false if it is too small to have any</returns>
+        public bool EnsureChildren(WorldBlock block)
+        {
+            if (block == null) throw new ArgumentNullException("block");
+            if (block.ChildBlocks != null) return true;
+            if (!block.CanSubdivide) return false;
+            using (UseLog(log => log.Wants(block) ? "Detail of " + Diagnostics.GenerationLog.BlockPath(block) : null))
+            {
+                if (Detailer != null) Detailer.CreateChildren(block);
+                else block.InitializeChildBlocks();
+            }
+            return block.ChildBlocks != null;
+        }
+
+        /// <summary>
+        /// The log of how this world was made, if it was made with logging on (see
+        /// <see cref="Simulation.SimEngineConfiguration.LogLevel"/>); otherwise null. Detail made later, when zooming in, is
+        /// added to it.
+        /// </summary>
+        public Diagnostics.GenerationLog Log { get; internal set; }
+
+        // Makes this world's log the engine's current one until disposed (once generation is over the engine may have
+        // moved on to another world), within a phase if phase gives one a name
+        private IDisposable UseLog(Func<Diagnostics.GenerationLog, string> phase)
+        {
+            if (Log == null || SimEngine == null || (SimEngine.Log == Log && phase == null)) return null;
+            return new LogScope(this, phase(Log));
+        }
+
+        private sealed class LogScope : IDisposable
+        {
+            private readonly SimEngine engine;
+            private readonly Diagnostics.GenerationLog saved;
+            private readonly IDisposable phase;
+            public LogScope(World world, string phaseName)
+            {
+                engine = world.SimEngine;
+                saved = engine.Log;
+                engine.Log = world.Log;
+                if (phaseName != null) phase = world.Log.Phase(phaseName);
+            }
+            public void Dispose()
+            {
+                phase?.Dispose();
+                engine.Log = saved;
+            }
+        }
+
+        /// <summary>
+        /// Divides regions into subregions when they are first asked for. Set by generators that support subregions; null
+        /// for those that don't.
+        /// </summary>
+        internal Generators.SubregionPlanner SubregionPlanner { get; set; }
+
+        /// <summary>Whether this world's regions can be divided into subregions.</summary>
+        public bool HasSubregions { get { return SubregionPlanner != null; } }
+
+        /// <summary>
+        /// A region's subregions, working them out (and making the 100 km blocks they are made of) if this is the first time
+        /// they are asked for. Empty for worlds without subregions. The same seed always gives the same subregions.
+        /// </summary>
+        public IReadOnlyList<Subregion> SubregionsOf(Region region)
+        {
+            if (region == null) throw new ArgumentNullException("region");
+            if (region.Subregions == null && SubregionPlanner != null)
+                using (UseLog(log => log.Wants(Diagnostics.LogLevel.Decisions) ? "Subregions of " + region.Name : null))
+                    SubregionPlanner.Divide(region);
+            return region.Subregions ?? (IReadOnlyList<Subregion>)Array.Empty<Subregion>();
+        }
+
+        /// <summary>
+        /// The subregion a block lies in: for land blocks 100 km across or smaller, working out its region's subregions if
+        /// need be. Null for water, top-level blocks and worlds without subregions.
+        /// </summary>
+        public Subregion SubregionAt(WorldBlock block)
+        {
+            if (block == null) throw new ArgumentNullException("block");
+            WorldBlockStatus status = block.Status;
+            if (status.Subregion != null || SubregionPlanner == null) return status.Subregion;
+            if (block.Depth < 2 || status.Region == null || status.WaterStatus == WorldBlockWaterStatus.Water) return null;
+            SubregionsOf(status.Region);
+            return status.Subregion;
+        }
+
+        /// <summary>
+        /// The features covering each of a block's children (as <see cref="FeaturesAt"/> gives them), worked out together,
+        /// which is much quicker than one by one. The block must have children.
+        /// </summary>
+        public IReadOnlyList<Features.GeographicFeature>[,] FeaturesAtChildren(WorldBlock block)
+        {
+            if (block?.ChildBlocks == null) throw new ArgumentException("The block has no children.", "block");
+            int width = block.ChildBlocks.GetLength(0), height = block.ChildBlocks.GetLength(1);
+            var result = new IReadOnlyList<Features.GeographicFeature>[width, height];
+            if (features.Count == 0)
+            {
+                for (int i = 0; i < width; i++) for (int j = 0; j < height; j++) result[i, j] = Array.Empty<Features.GeographicFeature>();
+                return result;
+            }
+            if (featureIndex == null) featureIndex = new Features.FeatureIndex(features);
+            var lists = featureIndex.AtChildren(block);
+            for (int i = 0; i < width; i++) for (int j = 0; j < height; j++) result[i, j] = lists[i, j];
+            return result;
+        }
+
+        /// <summary>
+        /// Id of the world generator that produced this world (see IWorldGenerator.Id). Set by SimEngine.
+        /// </summary>
+        public string GeneratorId { get; internal set; }
+
+        /// <summary>
+        /// Version of the world generator that produced this world. The seed, GeneratorId and GeneratorVersion together
+        /// identify the world. Set by SimEngine.
+        /// </summary>
+        public string GeneratorVersion { get; internal set; }
+
+        /// <summary>
+        /// The generator settings this world was made with (empty if the generator's defaults were used). The seed, generator
+        /// Id and Version, and these settings together identify the world. Set by SimEngine.
+        /// </summary>
+        public IReadOnlyDictionary<string, double> GeneratorSettings { get; internal set; } = new Dictionary<string, double>();
+
+        /// <summary>
+        /// How the places in this world were named.
+        /// </summary>
+        public Lang.LanguageStyle LanguageStyle { get; internal set; }
+
+        /// <summary>
+        /// World-wide language, used to name the oceans and the world itself.
+        /// </summary>
+        public Lang.ILanguage Language;
+
+        /// <summary>
+        /// Just does basic initialization. To generate a world, use SimEngine.GenerateWorld
         /// </summary>
         /// <param name="SimEngine">Sim engine</param>
         public World(SimEngine SimEngine)
         {
             this.SimEngine = SimEngine;
-            this.SimEngine.World = this;
             this.WorldEntityType = WorldGen.WorldEntityType.World;
             DisplayInfo = new WorldDisplay.WorldEntityDisplayInfo();
             Oceans = new List<Ocean>();
             Continents = new List<Continent>();
+            Language = SimEngine.Language.GetRandomLanguage();
+            Name = Language.GetName(Lang.NameKind.World);
         }
-        
-
-        /// <summary>
-        /// Returns a newly generated world for the provided engine
-        /// </summary>
-        /// <param name="simEngine">Engine running the simulation</param>
-        /// <returns></returns>
-        public static World GenerateWorld(SimEngine simEngine)
-        {
-            //Create world
-            World world = new World(simEngine);                               
-                        
-            //Generate continent regions
-            world.GenerateWorldBlock();            
-            //world.GenerateOceansAndContinents();
-            world.NewGenerateContinents();
-            world.NewGenerateOceans(world.Continents.Count);
-
-            return world;
-        }        
-
-        private void GenerateWorldBlock()
-        {
-            //Determine world length
-            int length = Rnd.NormalAsInt(Rules.WorldLengthMean, Rules.WorldLengthStdDev);
-            length = Math.Min(length, Rules.WorldLengthMax);
-            length = Math.Max(length, Rules.WorldLengthMin);
-            int trueWidth = length;
-            trueWidth = (trueWidth / Rules.ZoomScaleLarge) * Rules.ZoomScaleLarge;
-            int trueHeight = (int)(length * Rules.WorldHeightLengthRatio);
-            trueHeight = (trueHeight / Rules.ZoomScaleLarge) * Rules.ZoomScaleLarge;
-
-            //Create world block
-            WorldBlock = new WorldBlock(this, trueWidth, trueHeight);
-            WorldBlock.InitializeChildBlocks();
-        }
-
-       /* private int[] GenerateOuterOceans()
-        {
-            double OuterOceanPercentage = Rnd.Normal(Rules.CoastlineBorderMean, Rules.CoastlineBorderStdDev);
-            if (OuterOceanPercentage < Rules.CoastlineBorderMin) OuterOceanPercentage = Rules.CoastlineBorderMin;
-            if (OuterOceanPercentage > Rules.CoastlineBorderMax) OuterOceanPercentage = Rules.CoastlineBorderMax;
-
-            int OuterOceanBlocksY = (int)(OuterOceanPercentage * WorldBlock.Height);
-            int OuterOceanBlocksX = (int)(OuterOceanPercentage * WorldBlock.Width);
-
-            if (OuterOceanBlocksY < 1) OuterOceanBlocksY = 1;
-            if (OuterOceanBlocksX < 1) OuterOceanBlocksX = 1;
-
-            Ocean NorthOcean = new Ocean(this, new WorldBlockRectangle { X = 0, Y = 0, Width = WorldBlock.Width, Height = OuterOceanBlocksY });
-            Ocean SouthOcean = new Ocean(this, new WorldBlockRectangle { X = 0, Y = WorldBlock.Height - OuterOceanBlocksY, Width = WorldBlock.Width, Height = OuterOceanBlocksY });
-            Ocean WestOcean = new Ocean(this, new WorldBlockRectangle { X = 0, Y = OuterOceanBlocksY, Width = OuterOceanBlocksX, Height = WorldBlock.Height - 2 * OuterOceanBlocksY });
-            Ocean EastOcean = new Ocean(this, new WorldBlockRectangle { X = WorldBlock.Width - OuterOceanBlocksX, Y = OuterOceanBlocksY, Width = OuterOceanBlocksX, Height = WorldBlock.Height - 2 * OuterOceanBlocksY });
-
-            return new int[]{OuterOceanBlocksX, OuterOceanBlocksY};
-        }*/
-  
-        private void NewGenerateContinents()
-        {
-            //Figure out number of continents
-            int numContinents = Rnd.Unweighted(WorldRules.ContinentsMin, WorldRules.ContinentsMax);
-            List<WorldBlock> UnallocatedBlocks = WorldBlock.ChildBlocksAsList();            
-
-            for(int i=0;i<numContinents;i++)
-            {
-                WorldBlock continentStartingBlock = ListR<WorldBlock>.RandomFromList(UnallocatedBlocks, Rnd);
-                UnallocatedBlocks.Remove(continentStartingBlock);
-                Continent.GenerateContinentWithAreaFromStartingBlock(this, continentStartingBlock);
-            }
-
-           while(UnallocatedBlocks.Count > 0)
-            {
-                WorldBlock nextBlock = ListR<WorldBlock>.RandomFromList(UnallocatedBlocks.Where(b => b.SurroundingBlocksAsList().Any(sb => sb.Status.Continent != null)).ToList(),Rnd);
-                Continent newContinent = ListR<WorldBlock>.RandomFromList(nextBlock.SurroundingBlocksAsList().Where(sb => sb.Status.Continent != null).ToList(), Rnd).Status.Continent;
-                newContinent.AddBlock(nextBlock);
-                UnallocatedBlocks.Remove(nextBlock);
-            }
-            
-            foreach(Continent continent in Continents)
-            {
-                List<WorldBlock> edge = continent.ContinentArea.Edge();
-                
-                foreach(WorldBlock block in edge)
-                {
-                    block.Status.WaterStatus = WorldBlockWaterStatus.Coastline;                    
-                }
-                List<WorldBlock> nonEdge = continent.ContinentArea.BlocksList.Except(edge).ToList();
-                foreach(WorldBlock block in nonEdge)
-                {
-                    block.Status.WaterStatus = WorldBlockWaterStatus.Land;
-                }
-            }
-            
-            bool BorderOcean = false;
-
-            if(BorderOcean)
-            {
-                List<WorldBlock> BorderBlocks = WorldBlock.ChildBlocksAsList().Where(cb => cb.X == 0 || cb.Y == 0 || cb.X==WorldBlock.Width-1 || cb.Y==WorldBlock.Height-1).ToList();
-                List<WorldBlock> SecondLevelBorderBlocks = WorldBlock.ChildBlocksAsList().Where(cb => cb.X ==1 || cb.Y == 1 || cb.X == WorldBlock.Width - 2 || cb.Y == WorldBlock.Height - 2).ToList();
-                SecondLevelBorderBlocks = SecondLevelBorderBlocks.Where(slbb => !BorderBlocks.Contains(slbb)).ToList();
-                foreach(WorldBlock block in BorderBlocks)
-                {
-                    block.Status.WaterStatus = WorldBlockWaterStatus.Water;                    
-                }
-                foreach(WorldBlock block in SecondLevelBorderBlocks)
-                {
-                    block.Status.WaterStatus = WorldBlockWaterStatus.Coastline;
-                }
-            }
-
-            int LAYERS_OF_OCEAN=1;
-            for(int i=0;i<LAYERS_OF_OCEAN;i++)
-            {
-                foreach (Continent continent in Continents)
-                {
-                    List<WorldBlock> coastlineBlocks = continent.ContinentArea.Blocks().Where(wb => wb.Status.WaterStatus == WorldBlockWaterStatus.Coastline).ToList();
-                    foreach(WorldBlock block in coastlineBlocks)
-                    {
-                        block.Status.WaterStatus = WorldBlockWaterStatus.Water;
-                        WorldTasks.FixCoastlineForWaterBlock(block);
-                    }
-                }
-            }
-            int totalArea = (from continent in Continents select continent.ContinentArea.Area()).Sum();
-            int numRegions = (int)Rnd.Normal(WorldRules.RegionsMean, WorldRules.RegionsStdDev);
-            numRegions = Math.Min(numRegions, WorldRules.RegionsMax);
-            numRegions = Math.Max(numRegions, WorldRules.RegionsMin);
-            foreach (Continent continent in Continents)
-            {
-                int regionCount = (int)(((double)(continent.ContinentArea.Area())) / ((double)(totalArea)) * numRegions);
-                //all continents must have at least one region
-                if (regionCount == 0)
-                {
-                    regionCount = 1;
-                }
-                continent.InitializeContinent(regionCount);
-            }
-
-        }
-
-        private void NewGenerateOceans(int NumOceans)
-        {
-            List<WorldBlock> WaterBlocks = WorldBlock.ChildBlocksAsList().Where(wb => wb.Status.WaterStatus == WorldBlockWaterStatus.Water).ToList();
-            double TotalWaterSize = WaterBlocks.Count;
-            while(WaterBlocks.Count > 0)
-            {
-                //Find contiguous water range
-                WorldBlock FirstBlock = ListR<WorldBlock>.RandomFromList(WaterBlocks, Rnd);
-                HashSet<WorldBlock> ContiguousWaterBlocksHashSet = new HashSet<WorldBlock>();
-                ExpandContiguousWaterArea(ContiguousWaterBlocksHashSet,FirstBlock,WaterBlocks);
-                List<WorldBlock> ContiguousWaterBlocks = ContiguousWaterBlocksHashSet.ToList();                
-
-                //Figure out number of oceans for this contiguous range
-                double CurrentWaterSize = ContiguousWaterBlocks.Count;
-                double CurrentWaterPercent = CurrentWaterSize / TotalWaterSize;
-                int CurrentOceans = (int)(Math.Round(NumOceans * CurrentWaterPercent,MidpointRounding.AwayFromZero));
-                if (CurrentOceans < 1) CurrentOceans = 1; // every body of water needs at least one ocean to grow from
-                if (CurrentOceans > ContiguousWaterBlocks.Count) CurrentOceans = ContiguousWaterBlocks.Count;
-
-                //Create Ocean Starting Points
-                Ocean[] Oceans = new Ocean[CurrentOceans];
-                List<WorldBlock> RemainingBlocks = ContiguousWaterBlocks.ToList();
-                for(int i=0; i<CurrentOceans; i++)
-                {
-                    WorldBlock StartingBlock = ListR<WorldBlock>.RandomFromList(RemainingBlocks,Rnd);
-                    WorldBlockArea OceanArea = new WorldBlockArea(new List<WorldBlock> { StartingBlock }, null);
-                    Oceans[i] = new Ocean(this, OceanArea);
-                    RemainingBlocks.Remove(StartingBlock);
-                }
-                
-                //Expand Oceans
-                while(RemainingBlocks.Count > 0)
-                {
-                    WorldBlock nextBlock = ListR<WorldBlock>.RandomFromList(RemainingBlocks.Where(b => b.SurroundingBlocksAsList().Any(sb => sb.Status.Ocean != null)).ToList(), Rnd);
-                    Ocean newOcean = ListR<WorldBlock>.RandomFromList(nextBlock.SurroundingBlocksAsList().Where(sb => sb.Status.Ocean != null).ToList(), Rnd).Status.Ocean;
-                    newOcean.AddBlock(nextBlock);
-                    RemainingBlocks.Remove(nextBlock);
-                }
-            }
-        }
-
-        private void ExpandContiguousWaterArea(HashSet<WorldBlock> Contiguous, WorldBlock LatestBlock, List<WorldBlock> RemainingWorldBlocks)
-        {
-            // Iterative (not recursive) so large worlds can't overflow the stack
-            Stack<WorldBlock> pending = new Stack<WorldBlock>();
-            pending.Push(LatestBlock);
-            while (pending.Count > 0)
-            {
-                WorldBlock block = pending.Pop();
-                if (block == null || block.Status.WaterStatus != WorldBlockWaterStatus.Water || Contiguous.Contains(block)) continue;
-                Contiguous.Add(block);
-                RemainingWorldBlocks.Remove(block);
-                foreach (WorldBlock Neighbor in block.SurroundingBlocksAsList()) pending.Push(Neighbor);
-            }
-        }
-
-        private Rnd Rnd
-        {
-            get
-            {
-                return SimEngine.Rnd;
-            }
-        }
-
-        private WorldRules WorldRules
-        {
-            get
-            {
-                return SimEngine.SimData.WorldRules;
-            }
-        }
-
     }
 
     public struct WorldRules

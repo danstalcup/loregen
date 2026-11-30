@@ -8,5 +8,6 @@ builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
 builder.Services.AddSingleton<WorldSession>();
+builder.Services.AddSingleton<Downloads>();
 
 await builder.Build().RunAsync();

@@ -34,6 +34,61 @@ namespace LoreGen.Tests
             Assert.Equal(a.World.Continents.Select(c => c.Name), b.World.Continents.Select(c => c.Name));
         }
 
+        // ---- Keyed rules files ----------------------------------------------------------------
+
+        private static SimEngine EngineWithRulesFile(string filename, string[] lines, out string folder)
+        {
+            folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "loregen-test-" + System.Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(folder);
+            System.IO.File.WriteAllLines(System.IO.Path.Combine(folder, filename), lines);
+            var engine = new SimEngine(1);
+            engine.SimData.DataFolder = folder;
+            return engine;
+        }
+
+        [Fact]
+        public void RuleRowOrderDoesNotMatter()
+        {
+            var baseline = new SimEngine(1).SimData.WorldRules;
+            var embedded = typeof(SimEngine).Assembly.GetManifestResourceStream("LoreGen.Resources.WorldRules.csv");
+            var lines = new System.IO.StreamReader(embedded).ReadToEnd()
+                .Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).Reverse().ToArray();
+
+            var engine = EngineWithRulesFile("WorldRules.csv", lines, out var folder);
+            try
+            {
+                engine.SimData.InitializeWorldRules();
+                Assert.Equal(baseline.ContinentsMax, engine.SimData.WorldRules.ContinentsMax);
+                Assert.Equal(baseline.WorldHeightLengthRatio, engine.SimData.WorldRules.WorldHeightLengthRatio);
+                Assert.Equal(baseline.ContinentCoastErosionMax, engine.SimData.WorldRules.ContinentCoastErosionMax);
+            }
+            finally { System.IO.Directory.Delete(folder, true); }
+        }
+
+        [Fact]
+        public void MissingRuleKeyIsReportedByName()
+        {
+            var engine = EngineWithRulesFile("TerrainRules.csv", new[] { "# nothing here" }, out var folder);
+            try
+            {
+                var ex = Assert.Throws<System.IO.InvalidDataException>(() => engine.SimData.InitializeTerrainRules());
+                Assert.Contains("CombinationWeightReducer", ex.Message);
+            }
+            finally { System.IO.Directory.Delete(folder, true); }
+        }
+
+        [Fact]
+        public void UnrecognizedRuleKeyIsRejected()
+        {
+            var engine = EngineWithRulesFile("TerrainRules.csv", new[] { "CombinationWeightReducer,4.5", "CombinationWeightReduser,3" }, out var folder);
+            try
+            {
+                var ex = Assert.Throws<System.IO.InvalidDataException>(() => engine.SimData.InitializeTerrainRules());
+                Assert.Contains("CombinationWeightReduser", ex.Message);
+            }
+            finally { System.IO.Directory.Delete(folder, true); }
+        }
+
         [Fact]
         public void GeneratesWorldsForManySeeds()
         {
@@ -94,7 +149,7 @@ namespace LoreGen.Tests
         {
             var engine = new SimEngine(5);
             var lang = engine.Language.GetRandomLanguage();
-            Assert.False(string.IsNullOrWhiteSpace(lang.GetName()));
+            Assert.False(string.IsNullOrWhiteSpace(lang.GetName(LoreGen.Lang.NameKind.Region)));
         }
     }
 }

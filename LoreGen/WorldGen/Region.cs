@@ -29,44 +29,34 @@ namespace LoreGen.WorldGen
 
         public Biome Biome;
 
-        public Language Language; // Add multiple languages per region
+        /// <summary>
+        /// The region's subregions, or null if they have not been worked out yet. Use <see cref="World.SubregionsOf"/>,
+        /// which works them out when first asked.
+        /// </summary>
+        public IReadOnlyList<Subregion> Subregions { get; internal set; }
 
-        /*public Region(Continent Continent, WorldBlockRectangle RegionBlock)
-        {
-            this.World = Continent.World;
-            this.RegionBlock = RegionBlock;
-            this.RegionBlock.Entity = this;
-            this.WorldEntityType = WorldEntityType.Region;
-            this.Continent = Continent;
-            this.Language = Continent.RootLanguage.Skew();
-            this.Name = this.Language.GetName();
-            Continent.Regions.Add(this);
-            SelectBiome();
-            foreach (WorldBlock wb in RegionBlock.Blocks())
-            {
-                wb.Status.Region = this;
-                if(wb.Status.WaterStatus != WorldBlockWaterStatus.Water)
-                    wb.Status.Terrain = this.Biome.TerrainPattern.Get();
-                foreach (WorldBlock child in wb.ChildBlocksAsList(true))
-                {
-                    child.Status.Region = this;
-                    if (child.Status.WaterStatus != WorldBlockWaterStatus.Water)
-                        child.Status.Terrain = this.Biome.TerrainPattern.Get();
-                }
-            }
-        }*/
+        public ILanguage Language; // Add multiple languages per region
 
-        public Region(Continent Continent, WorldBlockArea RegionArea)
+
+        public Region(Continent Continent, WorldBlockArea RegionArea, Biome Biome = null)
         {
             this.World = Continent.World;
             this.RegionArea = RegionArea;
             this.RegionArea.Entity = this;
             this.WorldEntityType = WorldEntityType.Region;
             this.Continent = Continent;
-            this.Language = Continent.RootLanguage.Copy().Skew();
-            this.Name = this.Language.GetName();
+            this.Language = Continent.RootLanguage.CreateDialect();
             Continent.Regions.Add(this);
-            SelectBiome();
+            if (Biome != null) this.Biome = Biome;
+            else SelectBiome();
+            this.Name = this.Language.GetName(new NameContext(NameKind.Region)
+            {
+                Biome = this.Biome,
+                ParentName = Continent.Name,
+                Temperature = NameHints.Climate(RegionArea.BlocksList).Temperature,
+                Moisture = NameHints.Climate(RegionArea.BlocksList).Moisture,
+                Direction = NameHints.DirectionWithin(RegionArea.Blocks(), Continent.ContinentArea?.Blocks() ?? Continent.ContinentBlock?.BlocksAsGrid().Cast<WorldBlock>())
+            });
             foreach (WorldBlock wb in RegionArea.Blocks())
             {
                 wb.Status.Region = this;
@@ -103,18 +93,10 @@ namespace LoreGen.WorldGen
         /// <param name="Continent">Continent that contains this region</param>
         /// <param name="RegionBlock">Area representing the region</param>
         /// <returns>Generated region</returns>
-        /*public static Region GenerateRegion(Continent Continent, WorldBlockRectangle RegionBlock)
-        {
-            Region reg = new Region(Continent, RegionBlock);            
-            
-            reg.DisplayInfo = WorldEntityDisplayInfo.GenerateWithRandomColor(reg);                                    
 
-            return reg;
-        }*/
-
-        public static Region GenerateRegion(Continent Continent, WorldBlockArea RegionArea)
+        public static Region GenerateRegion(Continent Continent, WorldBlockArea RegionArea, Biome Biome = null)
         {
-            Region reg = new Region(Continent, RegionArea);
+            Region reg = new Region(Continent, RegionArea, Biome);
 
             reg.DisplayInfo = WorldEntityDisplayInfo.GenerateWithRandomColor(reg);
 
@@ -194,6 +176,11 @@ namespace LoreGen.WorldGen
         /// </summary>
         public WorldBlockArea SeaBlock;
         /// <summary>
+        /// The sea as a geographic feature (with its bays and straits as parts), if the world's generator finds water
+        /// features; otherwise null.
+        /// </summary>
+        public Features.GeographicFeature Feature;
+        /// <summary>
         /// Constructor for the sea. Sea is added to the Continent's collection of Seas.
         /// </summary>
         /// <param name="Continent">Continent the sea resides in</param>
@@ -208,7 +195,7 @@ namespace LoreGen.WorldGen
             {
                 block.Status.Sea = this;
             }
-            Name = Continent.RootLanguage.GetName();
+            Name = Continent.RootLanguage.GetName(NameKind.Sea);
             this.WorldEntityType = WorldGen.WorldEntityType.Sea;
         }
     }
