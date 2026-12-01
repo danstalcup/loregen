@@ -9,12 +9,11 @@
 @inject WorldSession Session
 @inject Downloads Downloads
 
-<PageTitle>Worldbuilder</PageTitle>
+<PageTitle>LoreGen World Generator</PageTitle>
 
 <header class="topbar">
     <div class="brand">
-        <h1>Worldbuilder</h1>
-        <span class="muted">LoreGen v0.12</span>
+        <h1>LoreGen World Generator</h1>
     </div>
     <nav class="tabs main-tabs" role="tablist" aria-label="Sections">
         @foreach (var (key, label) in Sections)
@@ -24,7 +23,7 @@
     </nav>
 </header>
 
-@if (section == "worldbuilder")
+@if (section == "generate")
 {
     <form class="seed card" @onsubmit="GenerateFromSeed" @onsubmit:preventDefault>
         <label>Generator
@@ -117,6 +116,15 @@
         <p class="error" role="alert">@error</p>
     }
 
+    @if (Busy)
+    {
+        <div class="progress-inline">
+            <GenerationProgress />
+        </div>
+    }
+}
+else if (section == "world")
+{
     <nav class="tabs sub-tabs" role="tablist" aria-label="World views">
         @foreach (var (key, label) in WorldTabs)
         {
@@ -166,11 +174,11 @@ else
 }
 
 @code {
-    private static readonly (string, string)[] Sections = { ("worldbuilder", "Worldbuilder"), ("languages", "Languages"), ("reference", "Reference") };
+    private static readonly (string, string)[] Sections = { ("world", "World"), ("generate", "Generate"), ("languages", "Languages"), ("reference", "Reference") };
     private static readonly (string, string)[] WorldTabs = { ("map", "Map"), ("flora", "Flora"), ("info", "World info") };
     private static readonly (string, string)[] ReferenceTabs = { ("data", "Raw data") };
 
-    private string section = "worldbuilder";
+    private string section = "world";
     private string worldTab = "map";
     private string referenceTab = "data";
     private int seedInput;
@@ -232,8 +240,9 @@ else
         if (Busy) return;
         try
         {
-            await generate();
+            bool ok = await generate();
             error = null;
+            if (ok) section = "world";
         }
         catch (Exception ex)
         {
@@ -290,6 +299,7 @@ else
             if (await Session.ImportAsync(config, allowDifferences))
             {
                 pendingImport = null;
+                section = "world";
                 // Show the imported world's values in the form, so Generate makes it again
                 seedInput = Session.Seed;
                 generatorInput = Session.GeneratorId;
