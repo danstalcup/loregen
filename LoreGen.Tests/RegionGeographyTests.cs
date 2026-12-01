@@ -129,7 +129,7 @@ namespace LoreGen.Tests
                     var groups = RegionPartitioner.Partition(blocks, count, rules, new Rnd(seed));
                     Assert.Equal(blocks.Count, groups.Sum(g => g.Count));
                     Assert.Equal(blocks.Count, groups.SelectMany(g => g).Distinct().Count());
-                    Assert.All(groups, g => Assert.Equal(1, new WorldBlockArea(g.ToList(), null).ContiguousAreas().Count));
+                    Assert.All(groups, g => Assert.Single(new WorldBlockArea(g.ToList(), null).ContiguousAreas()));
                     Assert.InRange(groups.Count, 1, count);
                 }
             }

@@ -28,7 +28,7 @@
                 }
             </div>
             <div class="map-options">
-                <label>Colour by
+                <label>Color by
                     <select value="@Map.Context" disabled="@Map.UseTiles" @onchange="OnContextChanged">
                         @foreach (var c in Map.AvailableContexts)
                         {
@@ -36,7 +36,7 @@
                         }
                     </select>
                 </label>
-                <label class="check" title="Draw terrain tiles from the tileset image instead of colours"><input type="checkbox" checked="@Map.UseTiles" @onchange="OnTilesChanged" /> Tileset</label>
+                <label class="check" title="Draw terrain tiles from the tileset image instead of colors"><input type="checkbox" checked="@Map.UseTiles" @onchange="OnTilesChanged" /> Tileset</label>
                 <label class="check"><input type="checkbox" checked="@Map.HiDef" @onchange="OnHiDefChanged" /> High detail</label>
                 <label class="check" title="Clicking a square adds it to the selection (or removes it) instead of selecting it alone. Ctrl-, Cmd- or Shift-click does the same at any time."><input type="checkbox" @bind="multiSelect" /> Select several</label>
                 @if (Map.SquaresCanHaveDetail)

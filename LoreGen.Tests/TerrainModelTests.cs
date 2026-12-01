@@ -336,7 +336,7 @@ namespace LoreGen.Tests
                     var groups = RegionPartitioner.Partition(blocks, count, rules, new Randomizer.Rnd(seed), null, landscapes);
                     Assert.Equal(blocks.Count, groups.Sum(g => g.Count));
                     Assert.Equal(blocks.Count, groups.SelectMany(g => g).Distinct().Count());
-                    Assert.All(groups, g => Assert.Equal(1, new WorldBlockArea(g.ToList(), null).ContiguousAreas().Count));
+                    Assert.All(groups, g => Assert.Single(new WorldBlockArea(g.ToList(), null).ContiguousAreas()));
                 }
             }
         }
@@ -350,7 +350,7 @@ namespace LoreGen.Tests
             var zones = RegionPartitioner.Zones(blocks, null, landscapes);
             Assert.Equal(blocks.Count, zones.Sum(z => z.Count));
             Assert.All(zones, z => Assert.Single(z.Select(b => landscapes[b]).Distinct()));
-            Assert.All(zones, z => Assert.Equal(1, new WorldBlockArea(z.ToList(), null).ContiguousAreas().Count));
+            Assert.All(zones, z => Assert.Single(new WorldBlockArea(z.ToList(), null).ContiguousAreas()));
             for (int i = 1; i < zones.Count; i++) Assert.True(zones[i - 1].Count >= zones[i].Count);
         }
 

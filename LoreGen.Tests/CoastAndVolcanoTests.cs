@@ -158,7 +158,7 @@ namespace LoreGen.Tests
         }
 
         [Fact]
-        public void NewTerrainHasItsOwnColour()
+        public void NewTerrainHasItsOwnColor()
         {
             var data = new SimEngine(1).SimData;
             var sandy = data.Terrains.First(t => t.TerrainType.Name == "Beach");
