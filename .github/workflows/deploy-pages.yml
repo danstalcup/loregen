@@ -1,10 +1,10 @@
 name: Deploy to GitHub Pages
 
 # Publishes the Worldbuilder Blazor WebAssembly app as a static site.
-# Runs on every push to master, or by hand from the Actions tab.
+# Runs on every push to main, or by hand from the Actions tab.
 on:
   push:
-    branches: [ master ]
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
