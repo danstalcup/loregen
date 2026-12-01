@@ -1,0 +1,141 @@
+@using System.Globalization
+@using LoreGen.Flora
+@using LoreGen.WorldGen
+
+@* The plants of the selected block: a hectare survey for a 100 m block, the most typical species for anything larger.
+   With no block, the most typical species of the region or continent the map is looking at. *@
+@if (continent != null)
+{
+    <section class="card flora-card">
+        <h3>Plants</h3>
+        @if (!World.HasFlora(continent))
+        {
+            <p class="muted">The plants of @continent.Name have not been catalogued yet. Cataloguing maps the subregions of all its regions, which can take a moment.</p>
+            <div class="block-actions">
+                <button class="btn" disabled="@busy" @onclick="Catalogue">@(busy ? "Cataloguing…" : "Catalogue plants")</button>
+            </div>
+        }
+        else
+        {
+            var flora = World.FloraOf(continent);
+            <p class="muted">@continent.Name has @flora.Families.Count families, @flora.Genera.Count genera and @flora.Species.Count species.</p>
+            @if (survey != null)
+            {
+                @if (survey.Entries.Count == 0)
+                {
+                    <p>No notable plants in this hectare.</p>
+                }
+                else
+                {
+                    <p><strong>@survey.Label</strong> <span class="muted">&mdash; @survey.Entries.Count notable species in this hectare</span></p>
+                    <table class="flora-table">
+                        <thead><tr><th>Layer</th><th>Plant</th><th>Here</th><th class="num">Amount</th></tr></thead>
+                        <tbody>
+                            @foreach (var e in survey.Entries)
+                            {
+                                <tr title="@Describe(e.Species)">
+                                    <td>@LayerName(e.Layer)</td>
+                                    <td>@e.CommonName<br /><span class="muted"><i>@e.Species.Binomial</i></span></td>
+                                    <td>@(e.Band ?? "—")</td>
+                                    <td class="num">@(e.Stems.HasValue ? e.Stems.Value.ToString("N0", CultureInfo.InvariantCulture) + " stems" : Percent(e.Cover))</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            }
+            else if (typical != null)
+            {
+                @if (typical.Count == 0)
+                {
+                    <p>No notable plants here.</p>
+                }
+                else
+                {
+                    <p class="muted">@TypicalNote</p>
+                    <table class="flora-table">
+                        <thead><tr><th>Plant</th><th>Type</th><th>Here</th></tr></thead>
+                        <tbody>
+                            @foreach (var p in typical)
+                            {
+                                <tr title="@Describe(p.Species)">
+                                    <td>@p.CommonName<br /><span class="muted"><i>@p.Species.Binomial</i></span></td>
+                                    <td>@TypeName(p.Species.Type)</td>
+                                    <td>@p.Band</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            }
+        }
+    </section>
+}
+
+@code {
+    /// <summary>The world the block is in.</summary>
+    [Parameter] public World World { get; set; }
+
+    /// <summary>The selected block, or null to show the region or continent instead.</summary>
+    [Parameter] public WorldBlock Block { get; set; }
+
+    /// <summary>With no block, the region to show (or null for the continent).</summary>
+    [Parameter] public Region Region { get; set; }
+
+    /// <summary>With no block or region, the continent to show.</summary>
+    [Parameter] public Continent Continent { get; set; }
+
+    private object Shown => (object)Block ?? (object)Region ?? Continent;
+
+    private Continent continent;
+    private object shown;
+    private FloraSurvey survey;
+    private IReadOnlyList<FloraPresence> typical;
+    private bool busy;
+
+    protected override void OnParametersSet()
+    {
+        continent = World == null ? null : Block != null ? World.ContinentAt(Block) : Region?.Continent ?? Continent;
+        if (Shown != shown) { survey = null; typical = null; shown = Shown; }
+        Work();
+    }
+
+    // Surveys the block, once its continent's plants are catalogued
+    private void Work()
+    {
+        if (continent == null || !World.HasFlora(continent) || survey != null || typical != null) return;
+        if (Block == null) typical = (Region != null ? World.FloraOf(continent).AcrossRegion(Region) : World.FloraOf(continent).AcrossContinent()).Take(12).ToList();
+        else if (Block.IsFinest) survey = World.SurveyFlora(Block);
+        else typical = World.CharacteristicFlora(Block, 12);
+    }
+
+    private async Task Catalogue()
+    {
+        busy = true;
+        StateHasChanged();
+        await Task.Delay(1); // let the page say so before the work starts
+        try
+        {
+            World.FloraOf(continent);
+            Work();
+        }
+        finally { busy = false; }
+    }
+
+    private string TypicalNote => Block != null
+        ? $"Most typical species across this {Block.ScaleName} block, for its climate and terrain. Zoom in to 100 m for a survey of one hectare."
+        : $"Most abundant species across {(Region != null ? Region.Name : continent.Name)}. Select a block for its own plants, or see the Flora tab for the full list.";
+
+    private static string Percent(double cover)
+    {
+        double p = cover * 100;
+        return (p < 1 ? "<1" : p.ToString("0", CultureInfo.InvariantCulture)) + "%";
+    }
+
+    private static string LayerName(FloraLayer layer) => layer == FloraLayer.Host ? "Climbing" : layer.ToString();
+
+    private static string TypeName(FloraType type) => type == FloraType.MossLichen ? "Moss/lichen" : type.ToString();
+
+    private static string Describe(FloraSpecies s) =>
+        $"{TypeName(s.Type)} · family {s.Genus.Family.Name} · {s.Range.ToString().ToLowerInvariant()}";
+}

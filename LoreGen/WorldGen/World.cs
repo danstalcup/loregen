@@ -182,6 +182,78 @@ namespace LoreGen.WorldGen
         }
 
         /// <summary>
+        /// The seed of the engine's random number generator when this world was made. Set by SimEngine. Things worked out
+        /// later, such as flora, are seeded from it so they come out the same every time.
+        /// </summary>
+        public int Seed { get; internal set; }
+
+        private readonly Dictionary<Continent, Flora.ContinentFlora> flora = new Dictionary<Continent, Flora.ContinentFlora>();
+
+        /// <summary>
+        /// A continent's plants, building them if this is the first time they are asked for (which works out the
+        /// subregions of all its regions). The same seed always gives the same flora.
+        /// </summary>
+        public Flora.ContinentFlora FloraOf(Continent continent)
+        {
+            if (continent == null) throw new ArgumentNullException("continent");
+            if (continent.World != this) throw new ArgumentException("That continent belongs to another world.", "continent");
+            if (flora.TryGetValue(continent, out Flora.ContinentFlora built)) return built;
+            using (UseLog(log => log.Wants(Diagnostics.LogLevel.Decisions) ? "Flora of " + continent.Name : null))
+            {
+                int index = Continents.IndexOf(continent);
+                built = Flora.FloraGenerator.Build(this, continent, SimEngine.SimData.Flora, Flora.ContinentFlora.Mix(Seed, 0xF10A, index));
+                flora[continent] = built;
+                Diagnostics.GenerationLog log = SimEngine?.Log;
+                if (log != null && log.Wants(Diagnostics.LogLevel.Decisions))
+                    log.Add("create", "flora", "Made the flora of " + continent.Name + ": " + built.Families.Count + " families, "
+                        + built.Genera.Count + " genera, " + built.Species.Count + " species.")
+                        .With("continent", continent.Name)
+                        .With("families", built.Families.Count)
+                        .With("genera", built.Genera.Count)
+                        .With("species", built.Species.Count);
+            }
+            return built;
+        }
+
+        /// <summary>Whether a continent's flora has been built yet (see <see cref="FloraOf"/>), which can take a moment.</summary>
+        public bool HasFlora(Continent continent)
+        {
+            return continent != null && flora.ContainsKey(continent);
+        }
+
+        /// <summary>The continent whose land a block is, or null for water and blocks outside any region.</summary>
+        public Continent ContinentAt(WorldBlock block)
+        {
+            if (block == null) throw new ArgumentNullException("block");
+            return block.Status.Region?.Continent ?? (block.Status.WaterStatus == WorldBlockWaterStatus.Water ? null : block.Status.Continent);
+        }
+
+        /// <summary>
+        /// The notable plants of a 100 m block (see <see cref="Flora.FloraSurveyor"/>), or null for water and blocks
+        /// outside any continent.
+        /// </summary>
+        /// <exception cref="ArgumentException">The block is larger than 100 m</exception>
+        public Flora.FloraSurvey SurveyFlora(WorldBlock block)
+        {
+            if (block == null) throw new ArgumentNullException("block");
+            Continent continent = ContinentAt(block);
+            if (continent == null) return null;
+            return Flora.FloraSurveyor.Survey(FloraOf(continent), block);
+        }
+
+        /// <summary>
+        /// The species most typical of a block of any size, most abundant first, at most <paramref name="count"/>. Empty for
+        /// water and blocks outside any continent.
+        /// </summary>
+        public IReadOnlyList<Flora.FloraPresence> CharacteristicFlora(WorldBlock block, int count = 12)
+        {
+            if (block == null) throw new ArgumentNullException("block");
+            Continent continent = ContinentAt(block);
+            if (continent == null) return Array.Empty<Flora.FloraPresence>();
+            return FloraOf(continent).Characteristic(block, count);
+        }
+
+        /// <summary>
         /// The features covering each of a block's children (as <see cref="FeaturesAt"/> gives them), worked out together,
         /// which is much quicker than one by one. The block must have children.
         /// </summary>

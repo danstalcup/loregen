@@ -355,3 +355,32 @@ TectonicGeneratorRules.csv
 This file contains the plate settings for the tectonic world generator (number of plates, continental crust, mountain
 building at plate boundaries). Same key-based format as WorldRules.csv. Everything after the elevation uses
 NoiseGeneratorRules.csv. Any key in this file can also be set per world with a generator setting of the same name.
+
+
+Flora (FloraTypes.csv, TerrainFloraRules.csv, AbundanceBands.csv, FloraClimates.csv, FloraRules.csv, FloraNames.csv)
+
+These files shape each continent's plants (see LoreGen/Flora). A species' Abundance A at a place is a log-10 score: it is
+present in any one hectare (100 m block) with chance 10^(A-6), so 6 means every hectare and each step down is ten times
+rarer. The comment lines at the top of each file explain its columns.
+
+FloraTypes.csv - one row per growth form (Tree, Shrub, Succulent, Grass, Herb, Fern, MossLichen, Vine, Aquatic):
+Name,CountMode,Layer,NoiseScaleMetres,CrownSmall,CrownMedium,CrownLarge,MinGenera,Widespread,Regional,Local,Endemic
+Count types turn cover into stems: stems = cover x 10000 / crown area x packing. The last four columns are the type's
+default shares of each Range (how localised its species are); each genus tilts them by up to GenusRangeSpread.
+
+TerrainFloraRules.csv - one row per terrain type (by name, as in TerrainTypes.csv):
+TerrainType,Requires,Favoured,Disfavoured,Excluded,CoverTargets,RichnessMin,RichnessMax
+Lists of flora types are separated by '|'; a requirement met by any of several types separates them by '/' (Grass/Shrub);
+"All" excludes every type. Required and favoured types get +1 Abundance, disfavoured -1. Cover targets are Layer:low-high
+in percent. Richness is the number of notable species per hectare, scaled by the climate's plant life.
+
+AbundanceBands.csv - Name,MinAbundance: the words used for ranges of Abundance (Dominant, Abundant, Common...).
+
+FloraClimates.csv - Climate,Life: Sparse, Moderate or Dense plant life for each climate (by name, as in Climates.csv).
+
+FloraRules.csv - same key-based format as WorldRules.csv: how many genera, families and species a continent gets, climate
+tolerances, Range shifts, richness and cover. Each key's description says what it does.
+
+FloraNames.csv - List,Key,item,item...: nouns by flora type and descriptors for common names ("Silver" + "bark"),
+qualifiers that tell sibling species apart (a common word and its Latin epithet: "Marsh", "palustris"), endings for
+genus names and the family suffix. Scholarly names are built from each continent's own language.

@@ -47,6 +47,7 @@ DescriptiveScaleCaveSystem,1,Multiplier on the descriptive share when naming cav
 DescriptiveScaleCave,1,Multiplier on the descriptive share when naming caves
 DescriptiveScaleCrater,1,Multiplier on the descriptive share when naming craters
 DescriptiveScaleCraterLake,1,Multiplier on the descriptive share when naming crater lakes
+DescriptiveScalePlant,0,Multiplier on the descriptive share when naming plants (only single proper words are used)
 SecondaryFlavorProbability,0.75,Probability a language blends in a second flavour
 SecondaryWeightMin,0.15,Lowest share of pieces taken from the second flavour
 SecondaryWeightMax,0.45,Highest share of pieces taken from the second flavour
