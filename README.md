@@ -48,6 +48,10 @@ dotnet test
   details lists the notable species of a 100 m square, or the most typical species of a larger block (with nothing
   selected, of the region or continent in view), once its continent's plants are catalogued (a button does it the
   first time).
+- **World info**: The seed, the oceans, the geographic features, the tectonic plates (if any), and a table of regions
+  (biome, language, size) for each continent. **World config** downloads or copies the config that makes exactly
+  this world again (see World configs). **Generation log** offers the world's log for download (see Generation
+  logs), and shows how long each step of the last generation took.
 - **Flora**: the plants of a continent, region or subregion, picked from dropdowns that start from wherever the map is
   (**Match map** catches up after moving it): its species most abundant first, with type, family, range, band and the
   share of its hectares each is found in; the map's selected block's own plants; and the continent's whole catalogue,
@@ -60,10 +64,6 @@ dotnet test
   all of them have it (**Generate details**). "Colour by" switches between
   general, continents, regions, biomes, terrains and geographic features (plus elevation, climate and tectonic plates,
   for generators that model them). "High detail" shows the finer coastline, border and feature-edge blocks.
-- **World info**: The seed, the oceans, the geographic features, the tectonic plates (if any), and a table of regions
-  (biome, language, size) for each continent. **World config** downloads or copies the config that makes exactly
-  this world again (see World configs). **Generation log** offers the world's log for download (see Generation
-  logs), and shows how long each step of the last generation took.
 - **Language generator**: Generate a random language, inspect its rules, and produce sample names and words.
 - **Raw data**: The climate, terrain and biome data the simulation loaded.
 
