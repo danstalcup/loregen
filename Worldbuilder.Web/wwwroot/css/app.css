@@ -243,3 +243,12 @@ th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
 .link-btn:hover { color: var(--text); background: var(--border); }
 .selection-card .ok, .selection-card .error { padding: 0; margin: 8px 0 0; }
 
+
+/* Plants card: a hectare survey or the typical species of a larger block */
+.flora-table td { vertical-align: top; }
+.flora-table i { font-size: 0.9em; }
+.flora-pickers { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 8px; }
+.flora-pickers label { display: flex; flex-direction: column; gap: 4px; }
+.flora-family { margin: 8px 0; }
+.flora-family > summary { cursor: pointer; padding: 4px 0; }
+.flora-family h4 { margin: 12px 0 4px; font-weight: 500; }

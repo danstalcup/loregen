@@ -94,6 +94,10 @@
                 }
             }
         </section>
+        @if (Session.Engine?.World != null && (Map.Selected != null || Map.CurrentContinent != null))
+        {
+            <FloraCard World="Session.Engine.World" Block="Map.Selected" Region="Map.CurrentRegion" Continent="Map.CurrentContinent" />
+        }
         @if (Map.Selection.Count > 1 || (Map.Selection.Count == 1 && Map.Selection[0] != Map.Selected) || copyMessage != null)
         {
             <section class="card selection-card">

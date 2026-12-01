@@ -1,0 +1,40 @@
+# Words for plant names. See README.txt. Lines: List,Key,item,item,...
+#   Noun,<FloraType>: the base word of a genus' common name ("bark" in "Silverbark").
+#   Descriptor,Any: the first part of a genus' common name.
+#   Qualifier,<Kind>,<common word>,<Latin epithet>: what tells sibling species apart. Kinds: First (a genus' most abundant
+#     species), Wet, Dry, Cold, Warm, Any. A qualifier's common word and epithet are used together.
+#   GenusEnding,Any: endings for scholarly genus names. FamilySuffix,Any: the ending of family names.
+Noun,Tree,bark,wood,leaf,bough,crown,spire,heart,limb
+Noun,Shrub,thorn,bush,berry,briar,scrub,holly
+Noun,Succulent,spine,pad,barrel,fist,candle
+Noun,Grass,grass,rush,sedge,tussock,bent
+Noun,Herb,wort,bell,bloom,flower,cup,star
+Noun,Fern,fern,frond,brake,fiddle
+Noun,MossLichen,moss,lichen,crust,beard
+Noun,Vine,vine,creeper,twine,rope
+Noun,Aquatic,reed,lily,cress,pondweed,flag
+Descriptor,Any,Silver,Red,Black,White,Gold,Grey,Blue,Ash,Ember,Frost,Copper,Iron,Star,Moon,Sun,Bitter,Sweet,Velvet,Feather,Needle,Amber,Dusk,Dawn,Raven,Wolf,Bear,Hare,Thistle,Salt,Stone,Bloodred,Pale,Smoke,Honey,Pearl,Rust,Shadow,Spear
+Qualifier,First,Common,vulgaris
+Qualifier,Wet,Marsh,palustris
+Qualifier,Wet,Water,aquatica
+Qualifier,Dry,Dry,arida
+Qualifier,Dry,Sand,arenaria
+Qualifier,Cold,Frost,borealis
+Qualifier,Cold,Mountain,montana
+Qualifier,Warm,Sun,solaris
+Qualifier,Warm,Lowland,campestris
+Qualifier,Any,Lesser,minor
+Qualifier,Any,Greater,major
+Qualifier,Any,Tall,procera
+Qualifier,Any,Dwarf,nana
+Qualifier,Any,Pale,pallida
+Qualifier,Any,Dark,nigra
+Qualifier,Any,Spotted,maculata
+Qualifier,Any,Hairy,hirsuta
+Qualifier,Any,Creeping,repens
+Qualifier,Any,Slender,gracilis
+Qualifier,Any,Broad,lata
+Qualifier,Any,Woolly,lanata
+Qualifier,Any,Scented,odorata
+GenusEnding,Any,a,ia,is,us,um,ella,ago,anthus
+FamilySuffix,Any,aceae

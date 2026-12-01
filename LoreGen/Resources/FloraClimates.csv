@@ -1,0 +1,36 @@
+# How much plant life each climate (by name, as in Climates.csv) carries: Sparse, Moderate or Dense. It scales the number
+# of notable species per hectare (see SparseLifeFactor and DenseLifeFactor in FloraRules.csv). Climates not listed are Moderate.
+# Climate,Life
+Ice,Sparse
+Frosty,Sparse
+Permafrost,Sparse
+Snowy,Sparse
+Grassy,Moderate
+Meadow,Moderate
+Wasting,Moderate
+Dusty,Moderate
+Pasture,Moderate
+Prairie,Dense
+Lush,Dense
+Tropical,Dense
+Raw,Sparse
+Dying,Sparse
+Barren,Sparse
+Clay,Sparse
+Fallow,Sparse
+Desolate,Sparse
+Parched,Sparse
+Dry,Sparse
+Sandy,Sparse
+Xeric,Sparse
+Bleak,Sparse
+Steppe,Moderate
+Torrid,Sparse
+Wispy,Sparse
+Savannah,Moderate
+Sweltering,Sparse
+Equatorial,Dense
+Red,Sparse
+Burning,Sparse
+Scorched,Sparse
+Arid,Sparse

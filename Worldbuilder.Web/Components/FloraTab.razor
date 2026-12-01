@@ -1,0 +1,277 @@
+@using System.Globalization
+@using LoreGen.Flora
+@using LoreGen.WorldGen
+@using Worldbuilder.Web.Services
+@implements IDisposable
+@inject WorldSession Session
+
+@* Plants: the typical species of a continent, region or subregion (following the map unless changed here), the map's
+   selected block, and the continent's whole catalogue. *@
+@if (!Session.HasWorld)
+{
+    <p class="muted">Generate a world to see its plants.</p>
+}
+else if (World.Continents.Count == 0)
+{
+    <p class="muted">This world has no continents.</p>
+}
+else
+{
+    <section class="card flora-scope">
+        <div class="flora-pickers">
+            <label>Continent
+                <select value="@World.Continents.IndexOf(continent)" @onchange="OnContinentChanged">
+                    @for (int i = 0; i < World.Continents.Count; i++)
+                    {
+                        <option value="@i">@World.Continents[i].Name</option>
+                    }
+                </select>
+            </label>
+            <label>Region
+                <select value="@(region == null ? -1 : continent.Regions.IndexOf(region))" @onchange="OnRegionChanged">
+                    <option value="-1">All regions</option>
+                    @for (int i = 0; i < continent.Regions.Count; i++)
+                    {
+                        <option value="@i">@continent.Regions[i].Name</option>
+                    }
+                </select>
+            </label>
+            @if (region != null && World.HasSubregions)
+            {
+                var subs = World.SubregionsOf(region);
+                <label>Subregion
+                    <select value="@(subregion == null ? -1 : IndexOf(subs, subregion))" @onchange="OnSubregionChanged">
+                        <option value="-1">All subregions</option>
+                        @for (int i = 0; i < subs.Count; i++)
+                        {
+                            <option value="@i">@subs[i].Name</option>
+                        }
+                    </select>
+                </label>
+            }
+            <button class="btn" @onclick="FollowMap" title="Show the continent, region and subregion the map is looking at or has selected">Match map</button>
+        </div>
+        <div class="flora-pickers">
+            <label>Type
+                <select @bind="typeFilter">
+                    <option value="">All types</option>
+                    @foreach (FloraType t in Enum.GetValues(typeof(FloraType)))
+                    {
+                        <option value="@t">@TypeName(t)</option>
+                    }
+                </select>
+            </label>
+            <label>Search <input type="text" placeholder="name or family" @bind="search" @bind:event="oninput" /></label>
+        </div>
+    </section>
+
+    @if (!World.HasFlora(continent))
+    {
+        <section class="card">
+            <h3>Plants of @continent.Name</h3>
+            <p class="muted">The plants of @continent.Name have not been catalogued yet. Cataloguing maps the subregions of all its regions, which can take a moment.</p>
+            <button class="btn primary" disabled="@busy" @onclick="Catalogue">@(busy ? "Cataloguing…" : "Catalogue plants")</button>
+        </section>
+    }
+    else
+    {
+        var flora = World.FloraOf(continent);
+        var area = Area(flora);
+        var shown = area.Where(p => Matches(p.Species)).ToList();
+        <section class="card">
+            <h3>Plants of @ScopeName <span class="muted">&mdash; @area.Count of @flora.Species.Count species</span></h3>
+            <p class="muted">Most abundant first, across the whole @ScopeKind. "Here" is the species' band across it, and "Hectares" the share of its land each is found in.</p>
+            @if (shown.Count == 0)
+            {
+                <p>No plants match.</p>
+            }
+            else
+            {
+                <table class="flora-table">
+                    <thead><tr><th>Plant</th><th>Type</th><th>Family</th><th>Range</th><th>Here</th><th class="num">Hectares</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in shown.Take(showAll ? int.MaxValue : PageSize))
+                        {
+                            <tr>
+                                <td>@p.CommonName<br /><span class="muted"><i>@p.Species.Binomial</i></span></td>
+                                <td>@TypeName(p.Species.Type)</td>
+                                <td>@p.Species.Genus.Family.Name</td>
+                                <td>@RangeText(p.Species)</td>
+                                <td>@p.Band</td>
+                                <td class="num">@Share(p.Abundance)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (shown.Count > PageSize)
+                {
+                    <button class="btn" @onclick="() => showAll = !showAll">@(showAll ? "Show fewer" : $"Show all {shown.Count}")</button>
+                }
+            }
+        </section>
+
+        @if (Session.Map.Selected != null && World.ContinentAt(Session.Map.Selected) == continent)
+        {
+            <p class="muted">Selected on the map: @Session.Map.Selected.ScaleName block.</p>
+            <FloraCard World="World" Block="Session.Map.Selected" />
+        }
+
+        <section class="card">
+            <h3>Catalogue of @continent.Name <span class="muted">&mdash; @flora.Families.Count families, @flora.Genera.Count genera</span></h3>
+            <p class="muted">Every family, genus and species of the continent. "Here" is each species' band across @ScopeName; a dash means it is not found there.</p>
+            @{ var here = area.ToDictionary(p => p.Species); }
+            @foreach (var family in flora.Families.Where(f => f.Genera.SelectMany(g => g.Species).Any(Matches)))
+            {
+                <details class="flora-family" open="@(!string.IsNullOrWhiteSpace(search) || typeFilter != "")">
+                    <summary><strong>@family.Name</strong> <span class="muted">&mdash; @string.Join(", ", family.Genera.Select(g => g.CommonName))</span></summary>
+                    @foreach (var genus in family.Genera.Where(g => g.Species.Any(Matches)))
+                    {
+                        <h4><i>@genus.Name</i> <span class="muted">@genus.CommonName &middot; @TypeName(genus.Type) &middot; @Climate(genus)</span></h4>
+                        <table class="flora-table">
+                            <thead><tr><th>Species</th><th>Common name</th><th>Range</th><th>Here</th></tr></thead>
+                            <tbody>
+                                @foreach (var s in genus.Species.Where(Matches))
+                                {
+                                    <tr>
+                                        <td><i>@s.Binomial</i></td>
+                                        <td>@flora.CommonName(s, region)</td>
+                                        <td>@RangeText(s)</td>
+                                        <td>@(here.TryGetValue(s, out var p) ? p.Band : "—")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </details>
+            }
+        </section>
+    }
+}
+
+@code {
+    private const int PageSize = 25;
+
+    private Continent continent;
+    private Region region;
+    private Subregion subregion;
+    private string typeFilter = "";
+    private string search = "";
+    private bool showAll;
+    private bool busy;
+    private World shownWorld;
+
+    private World World => Session.Engine.World;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnWorldChanged;
+        FollowMap();
+    }
+
+    private void OnWorldChanged()
+    {
+        FollowMap();
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Session.Changed -= OnWorldChanged;
+
+    protected override void OnParametersSet()
+    {
+        if (Session.HasWorld && shownWorld != World) FollowMap();
+    }
+
+    // The continent, region and subregion the map is looking at, or that hold its selected block
+    private void FollowMap()
+    {
+        if (!Session.HasWorld || World.Continents.Count == 0) return;
+        shownWorld = World;
+        MapView map = Session.Map;
+        WorldBlock selected = map.Selected;
+        continent = map.CurrentContinent ?? (selected != null ? World.ContinentAt(selected) : null) ?? continent;
+        if (continent == null || continent.World != World) continent = World.Continents[0];
+        region = map.CurrentRegion ?? selected?.Status.Region;
+        if (region != null && region.Continent != continent) region = null;
+        subregion = selected != null && region != null && selected.Status.WaterStatus != WorldBlockWaterStatus.Water ? World.SubregionAt(selected) : null;
+        if (subregion != null && subregion.Region != region) subregion = null;
+        showAll = false;
+    }
+
+    private void OnContinentChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int i) && i >= 0 && i < World.Continents.Count) continent = World.Continents[i];
+        region = null;
+        subregion = null;
+        showAll = false;
+    }
+
+    private void OnRegionChanged(ChangeEventArgs e)
+    {
+        region = int.TryParse(e.Value?.ToString(), out int i) && i >= 0 && i < continent.Regions.Count ? continent.Regions[i] : null;
+        subregion = null;
+        showAll = false;
+    }
+
+    private void OnSubregionChanged(ChangeEventArgs e)
+    {
+        var subs = World.SubregionsOf(region);
+        subregion = int.TryParse(e.Value?.ToString(), out int i) && i >= 0 && i < subs.Count ? subs[i] : null;
+        showAll = false;
+    }
+
+    private async Task Catalogue()
+    {
+        busy = true;
+        StateHasChanged();
+        await Task.Delay(1); // let the page say so before the work starts
+        try { World.FloraOf(continent); }
+        finally { busy = false; }
+    }
+
+    private IReadOnlyList<FloraPresence> Area(ContinentFlora flora) =>
+        subregion != null ? flora.AcrossSubregion(subregion) : region != null ? flora.AcrossRegion(region) : flora.AcrossContinent();
+
+    private string ScopeName => subregion?.Name ?? region?.Name ?? continent.Name;
+
+    private string ScopeKind => subregion != null ? "subregion" : region != null ? "region" : "continent";
+
+    private bool Matches(FloraSpecies s)
+    {
+        if (typeFilter != "" && s.Type.ToString() != typeFilter) return false;
+        if (string.IsNullOrWhiteSpace(search)) return true;
+        string q = search.Trim();
+        return s.Binomial.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || s.Genus.CommonName.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || (s.Qualifier ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)
+            || s.Genus.Family.Name.Contains(q, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static int IndexOf(IReadOnlyList<Subregion> list, Subregion s)
+    {
+        for (int i = 0; i < list.Count; i++) if (list[i] == s) return i;
+        return -1;
+    }
+
+    private static string Share(double abundance)
+    {
+        double p = Math.Min(1, Math.Pow(10, abundance - 6)) * 100;
+        return p >= 10 ? p.ToString("0", CultureInfo.InvariantCulture) + "%"
+            : p >= 0.1 ? p.ToString("0.#", CultureInfo.InvariantCulture) + "%"
+            : "<0.1%";
+    }
+
+    private static string RangeText(FloraSpecies s) => s.Range switch
+    {
+        RangeKind.Regional => "Regional: " + string.Join(", ", s.HomeRegions.Select(r => r.Name)),
+        RangeKind.Local => "Local: " + string.Join(", ", s.HomeSubregions.Select(h => h.Name)),
+        RangeKind.Endemic => "Endemic: " + string.Join(", ", s.HomeSubregions.Select(h => h.Name)),
+        _ => "Widespread"
+    };
+
+    private static string Climate(FloraGenus g) =>
+        $"{Word(g.OptimumTemperature, "cold", "cool", "mild", "warm", "hot")}, {Word(g.OptimumMoisture, "arid", "dry", "moderate", "moist", "wet")}";
+
+    private static string Word(double v, params string[] words) => words[Math.Max(0, Math.Min(words.Length - 1, (int)(v * words.Length)))];
+
+    private static string TypeName(FloraType type) => type == FloraType.MossLichen ? "Moss/lichen" : type.ToString();
+}

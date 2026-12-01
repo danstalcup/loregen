@@ -196,6 +196,7 @@ namespace LoreGen.Simulation
         {
             if (generated == null)
                 throw new InvalidOperationException("World generator '" + generator.Id + "' returned no world.");
+            generated.Seed = Rnd.Seed;
             generated.GeneratorId = generator.Id;
             generated.GeneratorVersion = generator.Version;
             generated.GeneratorSettings = new Dictionary<string, double>(Configuration.GeneratorSettings, StringComparer.OrdinalIgnoreCase);
@@ -248,6 +249,25 @@ namespace LoreGen.Simulation
             try
             {
                 using (Names.Suspend()) return language.GetName(context);
+            }
+            finally
+            {
+                SimEngine.NameRnd = saved;
+            }
+        }
+
+        /// <summary>
+        /// A single proper word from a language (see <see cref="ILanguage.GetWord"/>) that depends only on the seed, the
+        /// language and the context, like <see cref="NameFromSeed"/>.
+        /// </summary>
+        public string WordFromSeed(ILanguage language, NameContext context, int seed)
+        {
+            if (language == null) throw new ArgumentNullException("language");
+            Randomizer.Rnd saved = SimEngine.NameRnd;
+            SimEngine.NameRnd = new Randomizer.Rnd(seed);
+            try
+            {
+                return language.GetWord(context);
             }
             finally
             {

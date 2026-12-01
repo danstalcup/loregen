@@ -1,0 +1,19 @@
+# What each terrain type asks of its flora: one row per terrain type (by name, as in TerrainTypes.csv). See README.txt.
+# TerrainType,Requires,Favoured,Disfavoured,Excluded,CoverTargets,RichnessMin,RichnessMax
+#   Requires: flora types that must be present, separated by '|'; alternatives within one requirement by '/'.
+#   Favoured (+1 Abundance), Disfavoured (-1), Excluded (never here): flora types separated by '|'; "All" excludes all.
+#   CoverTargets: Layer:low-high (percent) separated by '|'. Species/ha: RichnessMin-RichnessMax notable species.
+Flats,Grass,Herb,Tree|Shrub,,Ground:60-95,2,6
+Hills,Grass/Shrub,Herb|Shrub,Tree,,Ground:50-90|Shrub:0-30,2,7
+Cliffs,,MossLichen|Shrub,Tree,Aquatic,Surface:20-60|Shrub:0-20,0,4
+Peaks,,MossLichen|Herb,Shrub,Tree|Aquatic,Surface:10-50|Ground:0-20,0,3
+Marsh,Aquatic,Grass|MossLichen,Tree,Succulent,Water:40-80|Ground:20-60,2,6
+Pond,Aquatic,Fern|Grass,,Succulent,Water:20-60|Ground:30-70,2,5
+Thickets,Shrub,Fern|Vine,Grass,,Shrub:40-80|Ground:20-60,3,7
+Woodland,Tree,Grass|Herb|Shrub,,,Canopy:25-60|Shrub:0-30|Ground:40-80,3,8
+Forest,Tree,Fern|MossLichen|Vine,Grass,,Canopy:60-95|Ground:10-50,3,8
+Wooded Slopes,Tree,Shrub|Fern,,,Canopy:40-70|Shrub:10-40,3,7
+Beach,,Grass|Succulent,,Tree,Ground:0-30,0,3
+Lava Field,,MossLichen,Tree|Shrub|Succulent|Grass|Herb|Fern|Vine,Aquatic,Surface:0-30,0,2
+Crater Floor,,MossLichen,Tree|Shrub|Succulent|Grass|Herb|Fern|Vine,Aquatic,Surface:0-30,0,2
+Glacier,,,,All,,0,0

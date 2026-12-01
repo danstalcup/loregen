@@ -1,5 +1,5 @@
 # Name templates for CommonLanguage: Kind,Style,Weight,Template
-# Kind: Language, World, Continent, Region, Sea, Ocean, MountainRange, Desert, Subrange, Massif, Peak, Pass, Erg, SaltFlat, Oasis, Bay, Strait, Lake, SaltLake, River, Hills, Forest, Fen, Gorge, Headland, Cove, Isle, Knoll, Waterfall, Grove, Clearing, Pond, Subregion, Peninsula, Delta, Volcano, Beach, Cliffs, Lagoon, Caldera, IceSheet, Glacier, Fjord, CaveSystem, Cave, Crater or CraterLake. Style: Proper (built from the flavour's sounds) or
+# Kind: Language, World, Continent, Region, Sea, Ocean, MountainRange, Desert, Subrange, Massif, Peak, Pass, Erg, SaltFlat, Oasis, Bay, Strait, Lake, SaltLake, River, Hills, Forest, Fen, Gorge, Headland, Cove, Isle, Knoll, Waterfall, Grove, Clearing, Pond, Subregion, Peninsula, Delta, Volcano, Beach, Cliffs, Lagoon, Caldera, IceSheet, Glacier, Fjord, CaveSystem, Cave, Crater, CraterLake or Plant. Style: Proper (built from the flavour's sounds) or
 # Descriptive (an English description, as names are "translated" in fiction). Each language mixes the two styles in its
 # own proportion; within a style a template is chosen by weight.
 #
@@ -334,3 +334,5 @@ CraterLake,Proper,4,Lake {Root}+{WaterEnding}
 CraterLake,Proper,2,The {Root}+{WaterEnding} Eye
 CraterLake,Descriptive,3,The {Adj} Eye
 CraterLake,Descriptive,1,The {Adj} Lake
+
+Plant,Proper,1,{Root}+{Ending}

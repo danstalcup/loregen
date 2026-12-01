@@ -1,0 +1,15 @@
+# Flora types (growth forms): one row per type. See README.txt.
+# Name,CountMode,Layer,NoiseScaleMetres,CrownSmall,CrownMedium,CrownLarge,MinGenera,Widespread,Regional,Local,Endemic
+#   CountMode: Count (stems, from cover / crown area) or Cover (share of its layer).
+#   Layer: Canopy, Shrub, Ground, Surface, Water, or Host (climbs whichever of Canopy or Shrub is there).
+#   NoiseScaleMetres: how big its stands and patches are. Crown*: crown area in square metres by size class (Count only).
+#   MinGenera: genera every continent gets, where its land allows. The last four: default Range shares (any scale).
+Tree,Count,Canopy,800,8,25,60,1,35,35,20,10
+Shrub,Cover,Shrub,400,,,,0,45,30,15,10
+Succulent,Count,Shrub,300,1,4,10,0,30,30,25,15
+Grass,Cover,Ground,500,,,,2,60,25,10,5
+Herb,Cover,Ground,200,,,,1,40,25,20,15
+Fern,Cover,Ground,300,,,,0,40,30,20,10
+MossLichen,Cover,Surface,300,,,,1,65,20,10,5
+Vine,Cover,Host,300,,,,0,45,30,15,10
+Aquatic,Cover,Water,200,,,,0,60,25,10,5

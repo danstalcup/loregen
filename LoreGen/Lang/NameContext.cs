@@ -101,7 +101,9 @@ namespace LoreGen.Lang
         /// <summary>An impact crater.</summary>
         Crater,
         /// <summary>A lake filling a crater.</summary>
-        CraterLake
+        CraterLake,
+        /// <summary>A plant: the root of a scholarly genus or family name (see <see cref="Flora.FloraNamer"/>).</summary>
+        Plant
     }
 
     /// <summary>

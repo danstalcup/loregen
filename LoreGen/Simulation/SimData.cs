@@ -89,6 +89,12 @@ namespace LoreGen.Simulation
         public List<Features.FeatureType> FeatureTypes;
 
         /// <summary>
+        /// Everything the flora system reads, from "FloraTypes.csv", "TerrainFloraRules.csv", "AbundanceBands.csv",
+        /// "FloraClimates.csv", "FloraRules.csv" and "FloraNames.csv"
+        /// </summary>
+        public Flora.FloraData Flora;
+
+        /// <summary>
         /// Initialize the data processor
         /// </summary>
         /// <param name="SimEngine">The engine using this data processor</param>
@@ -217,6 +223,15 @@ namespace LoreGen.Simulation
             InitializeTerrainRules();
             InitializeBiomePatterns();
             InitializeFeatureTypes();
+            InitializeFlora();
+        }
+
+        /// <summary>
+        /// Loads the flora data files (see <see cref="Flora.FloraData"/>).
+        /// </summary>
+        public void InitializeFlora()
+        {
+            Flora = LoreGen.Flora.FloraData.Load(ReadDataLines, LoadRules);
         }
 
         /// <summary>

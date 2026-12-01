@@ -44,7 +44,14 @@ dotnet test
   a block report or trace the block (see Generation logs). Ctrl-, Cmd- or Shift-click squares (or tick **Select several**)
   to select more than one: they are outlined on the map and listed in a Selection card, which stays as you move around,
   so blocks can be gathered from different places and zoom levels. **Copy as JSON** puts them on the clipboard as a JSON
-  list (each block's path, size, position, status with entity names, and features). Double-click a continent to zoom in, then a region, then any block, and keep
+  list (each block's path, size, position, status with entity names, and features). A **Plants** card under the block's
+  details lists the notable species of a 100 m square, or the most typical species of a larger block (with nothing
+  selected, of the region or continent in view), once its continent's plants are catalogued (a button does it the
+  first time).
+- **Flora**: the plants of a continent, region or subregion, picked from dropdowns that start from wherever the map is
+  (**Match map** catches up after moving it): its species most abundant first, with type, family, range, band and the
+  share of its hectares each is found in; the map's selected block's own plants; and the continent's whole catalogue,
+  family by family, filterable by type and searchable by name. Double-click a continent to zoom in, then a region, then any block, and keep
   double-clicking to go down through 100 km, 10 km and 1 km blocks to 100 m squares. The detail inside a block is made the
   first time it is zoomed into (the hint under the map says "Adding detail…" meanwhile), the arrow buttons move to the
   neighbouring block of the same size, and **Back** steps out one level. The trail above the map shows where you are, and
@@ -353,6 +360,22 @@ most of its land, and named for it. Finer blocks belong to the subregion of the 
 winding borders. Like everything made while exploring, subregions depend only on the seed and the region. Worlds from the
 classic generator have none (`World.HasSubregions`).
 
+**Flora.** Each continent has its own plants, in families, genera and species ([`LoreGen/Flora`](LoreGen/Flora)), built
+the first time `World.FloraOf(continent)` is asked for (which works out the subregions of all its regions). The
+catalogue is shaped by the continent's habitats, the climate and terrain-type pairs among its 100 km land blocks: about
+1.5 genera per habitat (20 to 60, fewer on small islands), shared among nine growth forms (tree, shrub, succulent, grass,
+herb, fern, moss/lichen, vine, aquatic) by how much land wants each, each genus with a climate envelope placed at a real
+habitat and one to eight species. Every terrain type a habitat needs (woodland needs trees, marsh needs water plants)
+is guaranteed a species that grows there. A species' **Abundance** at a place is a log-10 score: it is in any one
+hectare with chance 10^(A-6), named in bands from Dominant down to Very Rare. It is the species' base Abundance plus
+shifts for its Range (widespread, regional, local or endemic to one subregion), how well the climate fits it, and the
+terrain (favoured, disfavoured or excluded). `World.SurveyFlora(block)` lists a 100 m block's notable species (up to
+10), with stems for trees and succulents and cover for the rest, by layer; `World.CharacteristicFlora(block)` gives the
+most typical species of a larger block. Plants grow in stands, since each species' presence follows its own smooth
+noise. Scholarly names come from the continent's language ("Argentis pallida"), common names are descriptive ("Pale
+Silverbark") and some genera go by another name in some regions. Everything depends only on the seed and the
+continent.
+
 **Choosing one.** Set `engine.Configuration.GeneratorId`, or `generatormode=<id>` in `loregen.config`. Ids are
 case-insensitive, and an unknown id fails with a message listing the available ones. The Worldbuilder app has a
 Generator dropdown filled from the registry. A world records the `GeneratorId` and `GeneratorVersion` that made it, and
@@ -591,6 +614,11 @@ Code that makes decisions logs them with `engine.Log` (null when logging is off)
 - subregions: every region divides into named subregions that cover its 100 km land exactly once, they follow the
   landscape, they don't depend on the order regions are asked for, finer blocks belong to a subregion of their own
   region, classic worlds have none, and bad subregion settings are rejected
+- flora: the data files load and reject bad rows, bands name Abundance, each continent's catalogue keeps to its rules
+  (families, genera and species within their limits, unique names, home areas on the continent), the same seed gives
+  the same plants and surveys whatever is looked at first, and surveys meet their terrain's rules (required types
+  present, excluded ones absent, no layer over 100%, stems only for counted types, vines only with something to climb,
+  endemic species only at home)
 - step-by-step generation: the stages each generator reports, timings, progress weighted by step, a single step for
   generators without a plan, bad settings rejected before any work, and no continuing after a failed step
 - the default generator is `legacy`, unknown ids are reported, and a failed generation keeps the previous world
@@ -615,8 +643,9 @@ copies.)
 | `NoiseGeneratorRules.csv` | Settings for the noise generator: land share, noise detail, coastline winding, island size, coastal detail, climate, biome matching, terrain choice, how regions are shaped |
 | `EdgePatterns.csv` | Hand-drawn coastline and border shapes |
 | `LetterSounds.txt`, `PhoneticInventories.csv` | The sounds and spellings languages are built from |
+| `FloraTypes.csv`, `TerrainFloraRules.csv`, `AbundanceBands.csv`, `FloraClimates.csv`, `FloraRules.csv`, `FloraNames.csv` | Plants: growth forms, what each terrain type asks of its flora, Abundance band names, each climate's plant life, catalogue and survey settings, and words for plant names |
 
-The three `*Rules.csv` files use a `Key,Value,Description` format. Rows can appear in any order, `#` starts a comment,
+The `*Rules.csv` files use a `Key,Value,Description` format. Rows can appear in any order, `#` starts a comment,
 decimals always use `.`, and a missing or misspelled key fails with a message naming the file and key. The full format
 of every file is documented in [`LoreGen/Resources/README.txt`](LoreGen/Resources/README.txt).
 

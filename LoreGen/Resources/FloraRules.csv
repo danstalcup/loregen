@@ -1,0 +1,41 @@
+# Key,Value,Description  -- rows may appear in any order; keys must match exactly. See README.txt.
+GeneraPerHabitat,1.5,Genera per distinct climate and terrain type pair on a continent
+GeneraMin,20,Fewest genera on a continent
+GeneraMax,60,Most genera on a continent
+SmallContinentBlocks,40,A continent with fewer 100 km land blocks than this counts as small (an island)
+IslandGeneraMin,6,Fewest genera on a small continent
+GeneraPerFamily,3,Average genera per family
+FamilyGeneraMax,5,Most genera in one family
+FamilyTypesMax,3,Most flora types in one family
+SpeciesPerGenusMax,8,Most species in one genus
+ToleranceMin,0.10,Narrowest climate tolerance of a genus (temperature and moisture each run 0 to 1)
+ToleranceMax,0.35,Widest climate tolerance of a genus
+OptimumJitter,0.05,How far a genus' optimum strays from the habitat it was placed in
+GenusAbundanceMin,3.0,Lowest Abundance of a genus' most abundant species
+GenusAbundanceMax,5.5,Highest Abundance of a genus' most abundant species
+SiblingDropMin,0.5,Least Abundance lost per rank between sibling species
+SiblingDropMax,1.0,Most Abundance lost per rank between sibling species
+GenusRangeSpread,0.5,How far a genus may tilt its flora type's Range shares toward widespread or local
+ClimateFitSteepness,2,ClimateFit = -steepness x ((dT/tT)^2 + (dM/tM)^2)
+GapFitMin,-1,A habitat counts as covered for a type if some species of it fits better than this
+WidespreadRegionShift,0.5,Widespread species: random shift per region (plus or minus)
+WidespreadSubregionShift,0.3,Widespread species: random shift per subregion (plus or minus)
+RegionalHomeShift,0.5,Regional species: shift in their home regions
+RegionalSubregionShift,0.5,Regional species: random shift per subregion at home (plus or minus)
+RegionalAwayShift,-1.5,Regional species: shift outside their home regions
+LocalHomeShift,1.0,Local species: shift in their home subregions
+LocalAwayShift,-3.0,Local species: shift outside their home subregions
+EndemicHomeShift,1.5,Endemic species: shift in their one home subregion (absent elsewhere)
+RegionalHomesMax,3,Most home regions of a regional species
+LocalHomesMax,4,Most home subregions of a local species
+RichnessShiftClamp,2,Largest shift added to every species to bring a hectare's species count into its band
+MaxNotableSpecies,10,Most notable species listed for one hectare
+SparseLifeFactor,0.5,Richness band multiplier in sparse climates
+DenseLifeFactor,1.25,Richness band multiplier in dense climates
+DefaultCoverMin,2,Cover (percent) of a layer the terrain sets no target for: least
+DefaultCoverMax,15,Cover (percent) of a layer the terrain sets no target for: most
+VineCoverMin,5,Vine cover as a percent of the layer it climbs: least
+VineCoverMax,30,Vine cover as a percent of the layer it climbs: most
+PackingMin,1.0,Crown overlap factor when turning cover into stems: least
+PackingMax,1.5,Crown overlap factor when turning cover into stems: most
+RegionalNameChance,0.35,Chance a genus has its own common name in a given region rather than the continent-wide one

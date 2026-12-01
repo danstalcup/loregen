@@ -1,0 +1,9 @@
+# Names for ranges of Abundance (a species with Abundance A is in any one hectare with chance 10^(A-6)). See README.txt.
+# Name,MinAbundance  -- a band runs from its MinAbundance up to the next band's; below the lowest is absent.
+Dominant,5.5
+Abundant,4.5
+Common,3.5
+Occasional,2.5
+Uncommon,1.5
+Rare,0.5
+Very Rare,0
