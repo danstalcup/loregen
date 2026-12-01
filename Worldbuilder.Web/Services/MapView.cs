@@ -13,20 +13,20 @@ public record LegendEntry(string Label, string Hex);
 public record InfoLine(string Label, string Value);
 
 /// <summary>
-/// State and geometry of the map being displayed: what is zoomed, which colour mode, and how to
+/// State and geometry of the map being displayed: what is zoomed, which color mode, and how to
 /// turn the world's blocks into rectangles for the canvas.
 /// </summary>
 public class MapView
 {
     private readonly WorldSession session;
 
-    public MapContext Context { get; set; } = MapContext.General;
+    public MapContext Context { get; set; } = MapContext.Terrains;
     public bool HiDef { get; set; } = true;
 
-    /// <summary>Draw terrain tiles from the tileset image instead of flat colours. Water and tile-less blocks still use colours.</summary>
+    /// <summary>Draw terrain tiles from the tileset image instead of flat colors. Water and tile-less blocks still use colors.</summary>
     public bool UseTiles { get; set; }
 
-    /// <summary>The colour mode actually used: tile mode always shows terrain.</summary>
+    /// <summary>The color mode actually used: tile mode always shows terrain.</summary>
     private MapContext EffectiveContext => UseTiles ? MapContext.Terrains : Context;
     public MapZoom Zoom { get; private set; } = MapZoom.World;
     public Continent CurrentContinent { get; private set; }
@@ -43,7 +43,7 @@ public class MapView
         MapContext.General, MapContext.Continents, MapContext.Regions, MapContext.Biomes, MapContext.Terrains, MapContext.Features
     };
 
-    /// <summary>The colour modes to offer. Elevation appears only if the world's generator produced elevation data.</summary>
+    /// <summary>The color modes to offer. Elevation appears only if the world's generator produced elevation data.</summary>
     public IReadOnlyList<MapContext> AvailableContexts
     {
         get
@@ -398,8 +398,8 @@ public class MapView
 
     /// <summary>
     /// Flat array of rectangles to draw: x, y, width, height (world units, relative to the view origin), rgb, tile.
-    /// The tile is (climate ID &lt;&lt; 8) | terrain type ID, the cell in the tileset image, or -1 to draw the colour.
-    /// Also fills in a legend of the colours used.
+    /// The tile is (climate ID &lt;&lt; 8) | terrain type ID, the cell in the tileset image, or -1 to draw the color.
+    /// Also fills in a legend of the colors used.
     /// </summary>
     public (int[] Rects, List<LegendEntry> Legend) Build()
     {
@@ -442,7 +442,7 @@ public class MapView
     {
         var terrain = block.Status.Terrain;
         if (!UseTiles || terrain == null || block.Status.WaterStatus == WorldBlockWaterStatus.Water) return -1;
-        // The tileset image has tiles for the original terrain types only; newer ones show their colour
+        // The tileset image has tiles for the original terrain types only; newer ones show their color
         if (terrain.TerrainType.ID > TilesetTypes) return -1;
         return (terrain.Climate.ID << 8) | terrain.TerrainType.ID;
     }

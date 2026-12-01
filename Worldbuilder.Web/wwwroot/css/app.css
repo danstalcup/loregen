@@ -98,7 +98,7 @@ form.seed.card { margin-bottom: 12px; padding: 10px 12px; }
 .grid-2 { margin-bottom: 16px; }
 
 /* map */
-.map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.map-layout { display: flex; flex-direction: column; gap: 16px; }
 .map-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .breadcrumb { display: flex; align-items: center; gap: 10px; }
 .map-options { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
@@ -106,7 +106,9 @@ form.seed.card { margin-bottom: 12px; padding: 10px 12px; }
 .canvas-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; }
 .map-canvas { display: block; width: 100%; margin: 0 auto; cursor: crosshair; image-rendering: pixelated; border-radius: 4px; background: #0b1b3a; }
 .hint { color: var(--muted); font-size: 0.85rem; }
-.map-side .card { margin-bottom: 12px; }
+/* block info sits below the map: the selected block across the full width, the other cards in columns beneath it */
+.map-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px; align-items: start; }
+.map-side .card:first-child { grid-column: 1 / -1; }
 
 dl.info { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
 dl.info dt { color: var(--muted); }
@@ -143,10 +145,6 @@ th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
 }
 .name-list li { break-inside: avoid; padding: 1px 0; }
 .name-list li::marker { color: var(--muted); font-size: 0.8em; }
-
-@media (max-width: 860px) {
-    .map-layout { grid-template-columns: minmax(0, 1fr); }
-}
 
 /* Blazor chrome */
 #blazor-error-ui {

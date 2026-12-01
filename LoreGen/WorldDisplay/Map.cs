@@ -128,7 +128,7 @@ namespace LoreGen.WorldDisplay
 
         public static Color GetColor(WorldBlock Block, MapContext MapContext)
         {
-            // Rivers show on every view except those of features and plates, which have their own colours
+            // Rivers show on every view except those of features and plates, which have their own colors
             if (MapContext != MapContext.Features && MapContext != MapContext.Plates && IsRiver(Block)) return RiverColor;
             if (MapContext == MapContext.Elevation) return ElevationColor(Block);
             if (MapContext == MapContext.Plates) return PlateColor(Block);
@@ -163,14 +163,14 @@ namespace LoreGen.WorldDisplay
 
             if (MapContext == MapContext.Subregions)
             {
-                // Only subregions already worked out: colouring a map never sets off dividing regions
+                // Only subregions already worked out: coloring a map never sets off dividing regions
                 if (null != Block.Status.Subregion) return Block.Status.Subregion.DisplayInfo.DisplayColor;
                 if (null != Block.Status.Region) return Block.Status.Region.DisplayInfo.DisplayColor;
             }
 
             if (MapContext == MapContext.Features)
             {
-                // The finest feature covering the block, or a muted land colour where there is none
+                // The finest feature covering the block, or a muted land color where there is none
                 var feature = FeatureToShow(Block);
                 return feature != null ? feature.DisplayInfo.DisplayColor : Color.FromArgb(150, 165, 140);
             }
@@ -216,8 +216,8 @@ namespace LoreGen.WorldDisplay
     {
         General, Continents, Regions, Biomes, Terrains, TerrainTiles, Elevation, Temperature, Moisture, Features, Plates,
         /// <summary>
-        /// Subregions in shades of their region's colour, where they have been worked out (see World.SubregionsOf); the
-        /// region's colour elsewhere.
+        /// Subregions in shades of their region's color, where they have been worked out (see World.SubregionsOf); the
+        /// region's color elsewhere.
         /// </summary>
         Subregions
     }

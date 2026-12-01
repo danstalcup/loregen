@@ -83,7 +83,7 @@ namespace LoreGen.WorldDisplay
             int g = (int)((double)(colorA.G) * .75 + (double)(colorB.G) * .25);
             int b = (int)((double)(colorA.B) * .75 + (double)(colorB.B) * .25);
 
-            // Terrain types with a colour of their own (a beach, lava) show mostly that, tinted by the climate
+            // Terrain types with a color of their own (a beach, lava) show mostly that, tinted by the climate
             if (Terrain.TerrainType.Color.HasValue)
             {
                 Color own = Terrain.TerrainType.Color.Value;

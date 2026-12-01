@@ -30,7 +30,7 @@ namespace LoreGen.Terrains
         public double Trees;
 
         /// <summary>
-        /// The colour this kind of terrain shows on maps, blended with its climate's, or null to show its climate's colour
+        /// The color this kind of terrain shows on maps, blended with its climate's, or null to show its climate's color
         /// alone (as most do).
         /// </summary>
         public Drawing.Color? Color;

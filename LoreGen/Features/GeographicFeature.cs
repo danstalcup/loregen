@@ -41,7 +41,7 @@ namespace LoreGen.Features
         public IFeatureRefiner Refiner { get; set; } = InheritRefiner.Instance;
 
         /// <summary>
-        /// Fixed per feature, for anything that needs randomness about it later (finer shapes, colour) without drawing on
+        /// Fixed per feature, for anything that needs randomness about it later (finer shapes, color) without drawing on
         /// the world's random number generators. Derived from the world seed and where the feature is, so it does not
         /// depend on the order features are created in.
         /// </summary>
@@ -80,11 +80,11 @@ namespace LoreGen.Features
             Name = string.Empty;
             Footprint = new FeatureFootprint(blocks, type.Scope.Depth()) { Feature = this };
 
-            Rnd colour = new Rnd(seed);
+            Rnd color = new Rnd(seed);
             DisplayInfo = new WorldEntityDisplayInfo
             {
                 Entity = this,
-                DisplayColor = Color.FromArgb(64 + colour.Unweighted(192), 64 + colour.Unweighted(192), 64 + colour.Unweighted(192))
+                DisplayColor = Color.FromArgb(64 + color.Unweighted(192), 64 + color.Unweighted(192), 64 + color.Unweighted(192))
             };
         }
 

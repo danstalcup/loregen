@@ -39,7 +39,7 @@ dotnet test
 
 ## Using the Worldbuilder app
 
-- **Map**: Click a block for details. "Colour by Subregions" shows a region's subregions in shades of its colour once
+- **Map**: Click a block for details. "Color by Subregions" shows a region's subregions in shades of its color once
   you're in the region (or a block within it); a block's details name its subregion. They also give its path, with buttons to download
   a block report or trace the block (see Generation logs). Ctrl-, Cmd- or Shift-click squares (or tick **Select several**)
   to select more than one: they are outlined on the map and listed in a Selection card, which stays as you move around,
@@ -57,7 +57,7 @@ dotnet test
   neighbouring block of the same size, and **Back** steps out one level. The trail above the map shows where you are, and
   the hint the size of the squares drawn. Each view is drawn at one level of detail throughout: with "High detail" the
   world, continent and region views show all land at 100 km, and a block view shows its squares' finer detail only once
-  all of them have it (**Generate details**). "Colour by" switches between
+  all of them have it (**Generate details**). "Color by" switches between
   general, continents, regions, biomes, terrains and geographic features (plus elevation, climate and tectonic plates,
   for generators that model them). "High detail" shows the finer coastline, border and feature-edge blocks.
 - **World info**: The seed, the oceans, the geographic features, the tectonic plates (if any), and a table of regions
@@ -244,7 +244,7 @@ The interface's documentation is the contract: what a world must contain, and th
    plus river and lake water). Sub-blocks blend these smoothly from the blocks around them, read at a position nudged by
    fractal noise so that where the climate crosses a threshold (trees, marsh, a kind of climate) the border wanders
    rather than running straight along the coarser grid. The map shows them under
-   "Colour by", and a block's details list them.
+   "Color by", and a block's details list them.
 10. Zooming in below this detail makes finer blocks on demand, down to 100 m (see "Block sizes and zooming in" above,
    and [`ZoomDetail`](LoreGen/WorldGen/Generators/ZoomDetail.cs)). Each child takes its land or water from the blocks
    around its parent: where those are all land or all water it is the same, and otherwise the coast is blended between
@@ -333,7 +333,7 @@ beside it never disagrees with it. Where each lies is fixed by the world seed.
 `TerrainTypes.csv`): Beach on beaches, Lava Field on volcanoes and calderas, Glacier on ice sheets and glaciers (in the
 colder climates only), Crater Floor in craters. Such terrain only appears where one of its
 features covers the ground, where it is strongly favoured; everywhere else terrain is chosen exactly as if it did not
-exist. These types have their own colour (`Color`), blended with the climate's. When features are found while zooming
+exist. These types have their own color (`Color`), blended with the climate's. When features are found while zooming
 in, the blocks inside them choose their terrain again, so a beach shows as beach at the level it is found.
 
 **Features found while exploring.** Smaller features are found as you zoom in, among the 10x10 blocks just made
@@ -603,7 +603,7 @@ Code that makes decisions logs them with `engine.Log` (null when logging is off)
 - coasts and volcanoes: peninsulas reach out into the sea, deltas lie at river mouths on low land, volcanoes are parts
   of ranges on converging boundaries and only in tectonic worlds, zooming in finds beaches, cliffs, lagoons and
   calderas on the right ground, terrain that belongs to features never appears off them, feature types named by terrain
-  must exist, and the new terrain has its own colour
+  must exist, and the new terrain has its own color
 - ice: ice sheets cover very cold land and their edges follow the temperature when zoomed in, glaciers are parts of
   ranges and of limited size, fjords are cold inlets of an ocean or sea, glacier ice lies only on ice, glacial features
   can be switched off, and a warmer snowline gives more glaciers
@@ -637,7 +637,7 @@ copies.)
 | `LanguageRules.csv` | How languages are generated and how much regional languages drift |
 | `TerrainRules.csv` | How terrain weights combine |
 | `ClimateTypes.csv`, `Climates.csv` | Climate definitions, and the temperature and moisture each climate type is typical of |
-| `TerrainTypes.csv`, `Terrains.csv` | Terrain definitions, and each terrain type's relief, wetness and tree cover, own colour, and the features it belongs to |
+| `TerrainTypes.csv`, `Terrains.csv` | Terrain definitions, and each terrain type's relief, wetness and tree cover, own color, and the features it belongs to |
 | `TerrainInfluences.csv` | How features and plate boundaries change the terrain on them |
 | `Biomes.txt`, `BiomePatterns.csv` | Biomes and which climates and terrains they contain |
 | `NoiseGeneratorRules.csv` | Settings for the noise generator: land share, noise detail, coastline winding, island size, coastal detail, climate, biome matching, terrain choice, how regions are shaped |

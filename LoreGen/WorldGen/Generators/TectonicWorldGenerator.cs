@@ -123,11 +123,11 @@ namespace LoreGen.WorldGen.Generators
                     for (int x = 0; x < width; x++)
                         if (model.Owner[x, y] == i) blocks.Add(grid[x, y]);
                 TectonicPlate plate = new TectonicPlate(world, i + 1, model.PlateContinental[i], model.VelocityX[i], model.VelocityY[i], blocks);
-                Rnd colour = new Rnd(unchecked(rnd.Seed * 31 + i));
+                Rnd color = new Rnd(unchecked(rnd.Seed * 31 + i));
                 plate.DisplayInfo = new WorldEntityDisplayInfo
                 {
                     Entity = plate,
-                    DisplayColor = Color.FromArgb(70 + colour.Unweighted(170), 70 + colour.Unweighted(170), 70 + colour.Unweighted(170))
+                    DisplayColor = Color.FromArgb(70 + color.Unweighted(170), 70 + color.Unweighted(170), 70 + color.Unweighted(170))
                 };
                 foreach (WorldBlock block in blocks)
                 {

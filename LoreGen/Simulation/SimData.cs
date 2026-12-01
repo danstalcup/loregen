@@ -556,11 +556,11 @@ namespace LoreGen.Simulation
             }
         }
 
-        // A colour written as #RRGGBB
+        // A color written as #RRGGBB
         private static Drawing.Color ParseColor(string text, string file)
         {
             if (text.Length != 7 || text[0] != '#' || !int.TryParse(text.Substring(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out int rgb))
-                throw new InvalidDataException(file + ": a colour must be written #RRGGBB, not '" + text + "'");
+                throw new InvalidDataException(file + ": a color must be written #RRGGBB, not '" + text + "'");
             return Drawing.Color.FromArgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
         }
 

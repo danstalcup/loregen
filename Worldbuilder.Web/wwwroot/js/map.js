@@ -96,7 +96,7 @@ function paint(state) {
     }
 
     if (others && others.length) {
-        // The rest of the selection: a dashed outline, dark under light so it shows on any colour
+        // The rest of the selection: a dashed outline, dark under light so it shows on any color
         const line = Math.max(1, dpr);
         ctx.setLineDash([4 * dpr, 3 * dpr]);
         for (let i = 0; i < others.length; i += 4) {

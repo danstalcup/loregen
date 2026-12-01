@@ -150,12 +150,12 @@ Description [,]
 Relief [,] (optional, 0-4; default 1). How high and steep this terrain is: 0 = flat lowland, 2 = hills, 3 = cliffs, 4 = peaks.
 Wetness [,] (optional, 0-1; default 0). How much standing water it has: 1 = marsh.
 Trees [,] (optional, 0-1; default 0). How wooded it is: 1 = dense forest.
-Color [,] (optional, #RRGGBB). Its own map colour, blended with its climate's (most types show their climate's alone).
+Color [,] (optional, #RRGGBB). Its own map color, blended with its climate's (most types show their climate's alone).
 RequiresFeature (optional). Feature type Ids separated by '|': if given, the terrain is only put on places one of those
 features covers, where it is favoured (Beach on beaches; Lava Field on volcanoes and calderas; Glacier on ice sheets and
 glaciers; Crater Floor in craters). Every Id must be a type in
 FeatureTypes.csv. Terrain away from those features is chosen exactly as if these types did not exist.
-The tileset image (tiles1.png) has tiles for types 1-10; the map shows newer types in their colour.
+The tileset image (tiles1.png) has tiles for types 1-10; the map shows newer types in their color.
 Generators that model elevation and climate (such as "noise" and "tectonic") put higher relief on higher ground, wetter
 terrain where water gathers on flat ground, and more trees where it is wet and warm. The "legacy" generator ignores them.
 

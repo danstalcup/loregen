@@ -126,7 +126,7 @@ namespace LoreGen.WorldGen.Generators
                         new NameContext(NameKind.Subregion) { Landform = landform, ParentName = region.Name }.WithClimate(NameHints.Climate(blocks)), unchecked(subSeed + attempt * 7919));
                     if (!result.Any(s => s.Name == subregion.Name)) break;
                 }
-                // A shade of the region's colour, so subregions read as parts of it
+                // A shade of the region's color, so subregions read as parts of it
                 Color baseColor = region.DisplayInfo?.DisplayColor ?? Color.FromArgb(128, 128, 128);
                 Func<int, int> shade = c => Math.Max(0, Math.Min(255, c + own.Unweighted(-75, 75)));
                 subregion.DisplayInfo = new WorldEntityDisplayInfo { Entity = subregion, DisplayColor = Color.FromArgb(shade(baseColor.R), shade(baseColor.G), shade(baseColor.B)) };
